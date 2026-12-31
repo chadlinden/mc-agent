@@ -1,5 +1,5 @@
 import type { Phase } from '../../bedrock/src/fort.ts'
-import { flatGround } from './ground.ts'
+import { blend, flatGround } from './ground.ts'
 import type { Volume } from './volume.ts'
 
 const HALF = 40
@@ -7,7 +7,7 @@ const RED = 'mangrove_planks'; const TILE = 'deepslate_tile'
 
 /** A Japanese stroll garden: raked sand and rocks, a koi pond with bridges, a tea house, a pagoda, bamboo and cherry trees. */
 export function planGarden(map: Volume, near: { x: number; y: number; z: number }, _look?: number) {
-  const site = flatGround(map, near, HALF + 2, 'garden'); if (typeof site === 'string') return site
+  const site = flatGround(map, near, HALF + 2); if (typeof site === 'string') return site
   const Y = site.y; let seed = 11
   const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
   const pick = <T>(l: T[]) => l[Math.floor(rnd() * l.length)]!
@@ -23,10 +23,11 @@ export function planGarden(map: Volume, near: { x: number; y: number; z: number 
   const ground = (u: number, v: number) => drawn.get(`${u},0,${v}`) ?? ''
 
   phase('levelling the ground')
-  for (let u = -HALF - 2; u <= HALF + 2; u += 17) for (let v = -HALF - 2; v <= HALF + 2; v += 17) box(u, 1, v, Math.min(u + 16, HALF + 2), Math.max(34, site.high - Y + 18), Math.min(v + 16, HALF + 2), 'air')
-  box(-HALF, Math.min(-5, site.low - Y - 1), -HALF, HALF, -1, HALF, 'dirt'); box(-HALF, 0, -HALF, HALF, 0, HALF, 'grass_block')
+  for (let u = -HALF - 2; u <= HALF + 2; u += 17) for (let v = -HALF - 2; v <= HALF + 2; v += 17) box(u, 1, v, Math.min(u + 16, HALF + 2), Math.min(map.min[1]! + map.size[1]! - 1 - Y, Math.max(42, site.high - Y + 20)), Math.min(v + 16, HALF + 2), 'air')
+  box(-HALF - 2, Math.min(-5, site.low - Y - 1), -HALF - 2, HALF + 2, -1, HALF + 2, 'dirt'); box(-HALF - 2, 0, -HALF - 2, HALF + 2, 0, HALF + 2, 'grass_block'); box(-HALF, 0, -HALF, HALF, 0, HALF, 'grass_block')
   for (let n = 0; n < 70; n++) { const [a, b, r] = [Math.floor(rnd() * 74 - 37), Math.floor(rnd() * 74 - 37), 1 + rnd() * 2.6]; for (let u = -3; u <= 3; u++) for (let v = -3; v <= 3; v++) if (Math.hypot(u, v) <= r) dot(a + u, 0, b + v, 'moss_block') }
 
+  phases.push(blend(map, site.x - HALF - 2, site.z - HALF - 2, site.x + HALF + 2, site.z + HALF + 2, Y))
   phase('the garden wall')
   const gate = (n: number, side: number) => side > 0 && Math.abs(n) <= 2
   for (const s of [-HALF, HALF]) for (const flip of [false, true]) for (let n = -HALF; n <= HALF; n++) {
@@ -146,5 +147,5 @@ export function planGarden(map: Volume, near: { x: number; y: number; z: number 
   phase('koi')
   for (const [u, v] of [[8, 5], [10, 0], [14, -4], [24, 12], [26, 5], [20, 12], [12, 9], [25, 9]] as const) if (wet(u, v)) phases.at(-1)!.orders.push({ text: `/summon tropical_fish ${site.x + u} ${Y - 1} ${site.z + v}`, at })
   phases.at(-1)!.orders.push({ text: `/summon panda ${site.x - 31} ${Y + 1} ${site.z - 27}`, at }, { text: `/summon cat ${site.x - 21} ${Y + 2} ${site.z - 11}`, at })
-  return { say: `a Zen garden, ${2 * HALF + 1} by ${2 * HALF + 1} blocks, around ${site.x} ${Y + 1} ${site.z}, with ${trees.length} cherry trees`, phases, spot: { x: site.x, y: Y + 1, z: site.z + 36 } }
+  return { say: `a Zen garden, ${2 * HALF + 1} by ${2 * HALF + 1} blocks, around ${site.x} ${Y + 1} ${site.z}, with ${trees.length} cherry trees`, phases, spot: { x: site.x, y: Y + 1, z: site.z + 36 }, frame: { min: [site.x - HALF - 2, Y, site.z - HALF - 2], max: [site.x + HALF + 2, Y + 40, site.z + HALF + 2] } }
 }

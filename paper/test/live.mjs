@@ -67,6 +67,13 @@ const scripts = {
     bot.chat('/fill ~-20 ~40 ~-3 ~20 ~40 ~-30 stone'); bot.chat('/fill ~-20 ~40 ~-31 ~20 ~40 ~-34 grass_block'); bot.chat('/fill ~-20 ~40 ~3 ~20 ~40 ~-4 grass_block'); bot.chat('/fill ~-20 ~40 ~-5 ~20 ~40 ~-30 air'); bot.chat('/tp @s ~ ~41 ~ 180 0'); await wait(1500)
     r = await say('sparky build a bridge', /sparky yes|water|gap|built|far|see/, 60); if (/sparky yes/.test(r)) await say('sparky yes', /took a picture|didn't come out/, 60)
   },
+  async rough() {
+    bot.chat('/gamemode creative'); bot.chat('/gamerule doMobSpawning false'); bot.chat('/time set day'); await wait(500)
+    for (const what of ['make a zen garden', 'give me a water tower', 'establish a mining town']) { const r = await say(`sparky ${what} at 1377 1070`, /sparky yes|room|built|wrong|make out/, 400); if (!/sparky yes/.test(r)) continue; await say('yes', /took a picture|didn't come out|problem/, 300); await say('sparky check it', /Every block|Fixed/, 100); await say('sparky undo', /sparky yes/); await say('sparky yes', /back how it was|problem/, 100) }
+    bot.chat('/tp @s -441 80 103 180 0'); await wait(4000); bot.chat('/fill ~-12 70 ~-1 ~12 70 ~3 grass_block'); bot.chat('/fill ~-12 70 ~-45 ~12 70 ~-40 grass_block'); bot.chat('/fill ~-12 66 ~-39 ~12 90 ~-21 air'); bot.chat('/fill ~-12 66 ~-20 ~12 90 ~-2 air'); bot.chat('/tp @s -441 71 103 180 0'); await wait(2000)
+    for (const what of ['railroad bridge and trellis', 'stone arch bridge']) { const r = await say(`sparky build a ${what}`, /sparky yes|water|gap|built|see|couldn't|wrong/, 700); if (!/sparky yes/.test(r)) continue; await say('sparky yes', /took a picture|didn't come out|problem/, 100); await say('sparky undo', /sparky yes/); await say('sparky yes', /back how it was|problem/, 60) }
+  },
+  async arch() { bot.chat('/gamemode creative'); bot.chat('/tp @s -441 71 103 180 0'); await wait(4000); const r = await say('sparky build a stone arch bridge', /sparky yes|water or|built in|can't see|couldn't|wrong/, 700); if (/sparky yes/.test(r)) await say('sparky yes', /took a picture|didn't come out|problem/, 100) },
   async undo() { await say('sparky undo', /yes|nothing/); await say('sparky yes', /back how it was|problem/, 300); await wait(1500) },
   async again() { await say('sparky fortify this village', /yes|don't see|wrong|too big/, 200); await say('sparky no', /never mind/) },
   async fort() {

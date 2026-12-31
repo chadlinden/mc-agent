@@ -32,7 +32,9 @@ public final class Sparky extends JavaPlugin implements Listener {
     void say(String text) { getServer().broadcast(Component.text("<Sparky> ", NamedTextColor.GOLD).append(Component.text(text, NamedTextColor.WHITE))); }
 
     @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR) public void onChat(AsyncChatEvent e) {
-        String text = PlainTextComponentSerializer.plainText().serialize(e.message()); if (text.toLowerCase(Locale.ROOT).matches(".*\\bspark(y|ey|ie)?\\b.*")) sync(() -> hear(e.getPlayer(), text));
+        String text = PlainTextComponentSerializer.plainText().serialize(e.message()); String plain = text.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "").trim(); boolean answer = plain.matches("yes|yeah|yep|no|nope");
+        if (answer) sync(() -> { if (works.waiting() && e.getPlayer().hasPermission("sparky.build")) hear(e.getPlayer(), plain); }); // a plain yes is enough while he's waiting for one
+        else if (text.toLowerCase(Locale.ROOT).matches(".*\\bspark(y|ey|ie)?\\b.*")) sync(() -> hear(e.getPlayer(), text));
     }
     @Override public boolean onCommand(CommandSender s, Command c, String label, String[] args) {
         String text = args.length == 0 ? "help" : String.join(" ", args);
@@ -47,7 +49,7 @@ public final class Sparky extends JavaPlugin implements Listener {
         boolean builds = switch (k) { case FORTIFY, MINE, MINE_STOP, MINE_START, VENICE, GARDEN, AZUMAYA, OFFICE, BRIDGE, PHOTO, CREATE, YES, NO, STOP, RESUME, UNDO, REPAIR, VISIT -> true; default -> false; };
         if (builds && !p.hasPermission("sparky.build")) { say("Sorry " + p.getName() + ", only a grown-up can ask me to do that one."); return; }
         switch (k) {
-            case HELP -> { say("Say my name and then:"); say("follow me, stay, fight, don't fight"); say("fortify this village, make a city like Venice"); say("establish a mining town (or: at 100 -200), how's the mine, stop mining, start mining"); say("stop building, keep going, check it, undo"); say("make a zen garden, now add an azumaya, give me an office building, build a bridge (look across the water), take a picture. Or name anything else and I'll work out how"); if (!works.designs().isEmpty()) say("I've taught myself: " + String.join(", ", works.designs())); say("what have you built, take me there"); }
+            case HELP -> { say("Say my name and then:"); say("follow me, stay, fight, don't fight"); say("fortify this village, make a city like Venice"); say("establish a mining town (or: at 100 -200), how's the mine, stop mining, start mining"); say("stop building, keep going, check it, undo"); say("make a zen garden, now add an azumaya, give me an office building, build a bridge or a railroad bridge (look across the gap), take a picture. Or name anything else and I'll work out how"); if (!works.designs().isEmpty()) say("I've taught myself: " + String.join(", ", works.designs())); say("what have you built, take me there"); }
             case FOLLOW -> { body.call(p); say("Right behind you, " + p.getName() + "!"); }
             case STAY -> { body.following = false; say("Okay, I'll wait here."); }
             case FIGHT -> { body.fighting = true; if (!body.here()) body.call(p); say("I've got your back!"); }
@@ -57,7 +59,7 @@ public final class Sparky extends JavaPlugin implements Listener {
             case GARDEN -> spot(p, text, at -> works.plan("garden", p, at));
             case AZUMAYA -> spot(p, text, at -> works.plan("azumaya", p, at));
             case OFFICE -> spot(p, text, at -> works.plan("office", p, at));
-            case BRIDGE -> spot(p, text, at -> works.plan("bridge", p, at));
+            case BRIDGE -> spot(p, text, at -> works.bridge(Orders.thing(text), p, at));
             case PHOTO -> works.picture(p, text);
             case CREATE -> spot(p, text, at -> works.create(Orders.thing(text), p, at));
             case MINE_REPORT -> works.askMine();

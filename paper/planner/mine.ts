@@ -1,22 +1,21 @@
 import type { Order, Phase } from '../../bedrock/src/fort.ts'
-import { flatGround } from './ground.ts'
+import { blend, flatGround } from './ground.ts'
 import type { Volume } from './volume.ts'
 
 type P = { x: number; y: number; z: number }
 export interface MineWork { up: [number, number]; top: P; barrels: P[]; levels: { stop: P; branches: { x: number; z: number; dx: number; dz: number; from: number; to: number }[] }[] }
-export interface MinePlan { say: string; phases: Phase[]; spot: P; regions: { min: number[]; max: number[] }[]; mine: MineWork }
+export interface MinePlan { frame: { min: number[]; max: number[] }; say: string; phases: Phase[]; spot: P; regions: { min: number[]; max: number[] }[]; mine: MineWork }
 
 const HALF = 22        // the town reaches this far from its middle
-const LEVELS = [14, -54] // tunnel floors: good for iron, then for diamonds
 const ARM = 42; const BRANCH = 28
 const NAMES = ['north', 'east', 'south', 'west']
-const AWAY = 3
+const AWAY = 3; const EDGE = 24 // how far out the land gets shaped
 
 /** A walled mining town, with a railway sloping down to two levels of branching tunnels. */
 export function planMine(map: Volume, near: P, _look?: number): MinePlan | string {
-  const best = flatGround(map, near, HALF + AWAY, 'town'); if (typeof best === 'string') return best
-  if (best.y > 95) return "That's too high up for the railway to reach the diamonds. Try somewhere lower."
-  const Y = best.y; const MOUTH = -6; const REST = 7 // each level's landing is this long
+  const best = flatGround(map, near, HALF + AWAY); if (typeof best === 'string') return best
+  const LEVELS = best.y <= 95 ? [Math.min(14, best.y - 40), -54] : [best.y - 65, best.y - 140] // tunnel floors: good for iron, then for diamonds. From high ground the railway can't reach that deep
+  const Y = best.y; const roofline = Math.min(map.min[1]! + map.size[1]! - 2, Math.max(Y + 24, best.high + 20)); const MOUTH = -6; const REST = 7 // each level's landing is this long
 
   // The railway: one long slope with a flat landing at each level. v runs south, so the mine goes toward -v.
   interface Cell { v: number; y: number; flat: boolean }
@@ -52,8 +51,9 @@ export function planMine(map: Volume, near: P, _look?: number): MinePlan | strin
   const [S, N] = [HALF, -HALF]
 
   phase('levelling the ground')
-  for (let u = N - AWAY; u <= S + AWAY; u += 17) for (let w = N - AWAY; w <= S + AWAY; w += 17) box(u, Y + 1, w, Math.min(u + 16, S + AWAY), Math.max(Y + 24, best.high + 18), Math.min(w + 16, S + AWAY), 'air')
-  box(N, Math.min(Y - 3, best.low - 1), N, S, Y - 1, S, 'dirt'); box(N, Y, N, S, Y, S, 'grass_block')
+  for (let u = N - AWAY; u <= S + AWAY; u += 17) for (let w = N - AWAY; w <= S + AWAY; w += 17) box(u, Y + 1, w, Math.min(u + 16, S + AWAY), roofline, Math.min(w + 16, S + AWAY), 'air')
+  box(N - AWAY, Math.min(Y - 3, best.low - 1), N - AWAY, S + AWAY, Y - 1, S + AWAY, 'dirt'); box(N - AWAY, Y, N - AWAY, S + AWAY, Y, S + AWAY, 'grass_block')
+  phases.push(blend(map, best.x - HALF - AWAY, best.z - HALF - AWAY, best.x + HALF + AWAY, best.z + HALF + AWAY, Y, EDGE))
 
   phase('the mine shaft')
   for (const c of line) { box(-2, c.y - 1, c.v, 2, Math.min(c.y + 6, Y), c.v, brick(c.y)) }
@@ -160,12 +160,13 @@ export function planMine(map: Volume, near: P, _look?: number): MinePlan | strin
   for (const [t, u, w] of [['villager', 0, 12], ['villager', -10, 8], ['villager', 10, 8], ['villager', 5, 3], ['cat', -3, 2], ['iron_golem', 0, 16], ['iron_golem', -5, -16]] as const) { const [x, z] = at(u, w); out.push({ text: `/summon ${t} ${x} ${Y + 1} ${z}`, at: nowhere }) }
 
   const region = (u0: number, y0: number, w0: number, u1: number, y1: number, w1: number) => { const [a, b] = at(u0, w0); const [c, d] = at(u1, w1); return { min: [Math.min(a, c), Math.max(-64, y0), Math.min(b, d)], max: [Math.max(a, c), y1, Math.max(b, d)] } }
-  const regions = [region(N - AWAY, Math.min(Y - 3, best.low - 1) - 1, N - AWAY, S + AWAY, Math.max(Y + 24, best.high + 18), S + AWAY)]
+  const edge = phases[1]!.orders.map(o => o.text.split(' ').map(Number)); const edgeLow = [edge.reduce((q, o) => Math.min(q, o[2]!), Y)]; const edgeHigh = [edge.reduce((q, o) => Math.max(q, o[5]!), Y)]
+  const regions = [region(N - AWAY - EDGE, Math.min(Y - 3, best.low - 1, ...edgeLow) - 1, N - AWAY - EDGE, S + AWAY + EDGE, Math.min(map.min[1]! + map.size[1]! - 1, Math.max(roofline, ...edgeHigh)), S + AWAY + EDGE)]
   for (let i = 0; i < line.length; i += 24) { const part = line.slice(i, i + 24); regions.push(region(-3, Math.min(...part.map(c => c.y)) - 2, part.at(-1)!.v - 1, 3, Math.max(...part.map(c => c.y)) + 7, part[0]!.v)) }
   LEVELS.forEach((f, i) => regions.push(region(-ARM - 4, f - 4, landings[i]! - BRANCH - 4, ARM + 4, f + 9, landings[i]! + BRANCH + 4)))
   const [ux, uz] = spin(turn, 0, 1); const [tx, tz] = at(-1, 4); const [gx, gz] = at(0, 14)
   return {
     say: `a walled mining town at ${best.x} ${Y + 1} ${best.z}, with a railway going ${way('north')} down to two levels of tunnels, at heights ${LEVELS[0]! + 1} and ${LEVELS[1]! + 1}`,
-    phases, spot: { x: gx, y: Y + 1, z: gz }, regions, mine: { up: [ux, uz], top: { x: tx, y: Y + 1, z: tz }, barrels, levels },
+    phases, spot: { x: gx, y: Y + 1, z: gz }, regions, frame: { min: [best.x - HALF - AWAY, Y, best.z - HALF - AWAY], max: [best.x + HALF + AWAY, Y + 24, best.z + HALF + AWAY] }, mine: { up: [ux, uz], top: { x: tx, y: Y + 1, z: tz }, barrels, levels },
   }
 }

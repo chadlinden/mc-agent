@@ -6,9 +6,9 @@ Say his name in chat, or use `/sparky`: "sparky what can you do", "sparky follow
 
 "sparky establish a mining town" (or "... at 100 -200") builds a walled town with a railway down to two levels of tunnels. A crew then digs those tunnels, and a cart takes the ore up to the storehouse. Ask "sparky how's the mine", "stop mining" or "start mining". `mine-ticks-per-block` in `plugins/Sparky/config.yml` sets the pace. The mine only runs while someone is on the server.
 
-"sparky make a zen garden", then "now add an azumaya", or "give me an office building". Pieces like these go on the nearest clear ground and face you. Add "at 100 -200" to choose a place.
+"sparky make a zen garden", then "now add an azumaya", or "give me an office building". Any land will do: he cuts into hills, fills hollows and shallow water, and slopes the edges to meet the land around. He never flattens anything that was built. Add "at 100 -200" to choose a place.
 
-"Sparky build a bridge" spans the water or gap you're looking across, from the bank you stand on.
+"Sparky build a bridge" spans the water or gap you're looking across, from the bank you stand on. "A railroad bridge" gives a timber trestle with a working track. For any other style ("a stone arch bridge") he designs one that fits crossings of any length.
 
 After every build he saves a picture to `Pictures/Sparky`. "Take a picture" takes one of what you're looking at, and "take a picture of the garden" one of that build. `planner/photo.ts` draws them from the world's blocks, with the textures in the copy of Minecraft Java on this computer. `pictures` and `game-jar` in `config.yml` change the folder and the game file.
 

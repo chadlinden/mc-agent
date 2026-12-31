@@ -57,9 +57,11 @@ export function takePhoto(world: World, looks: Looks, lo: number[], hi: number[]
     const col = q.tint ? tint[i]!.map(v => v * light * 1.15) : [light, light, light]; const go = (b: boolean) => { triangle(s[0]!, s[1]!, s[2]!, q.uv[0]!, q.uv[1]!, q.uv[2]!, q.tex, col, b); triangle(s[0]!, s[2]!, s[3]!, q.uv[0]!, q.uv[2]!, q.uv[3]!, q.tex, col, b) }
     if (q.tex.glassy) glassy.push({ d: s.reduce((a, v) => a + v[2]!, 0), go: () => go(true) }); else go(false)
   }
+  // the lie of the land right beside the build, so that only what stands in the way gets left out
+  const beside = new Map<string, number>(); const edge = (x: number, z: number) => { const [a, c] = [Math.max(lo[0]! - 1, Math.min(hi[0]! + 1, x)), Math.max(lo[2]! - 1, Math.min(hi[2]! + 1, z))]; const k = `${a},${c}`; let y = beside.get(k); if (y === undefined) { y = Math.min(my + SY - 1, Math.floor(floor + (hi[1]! - floor) * 0.55)); while (y > floor && !opaque(a, y, c) && !/water/.test(kin[id(a, y, c)] ?? '')) y--; beside.set(k, y) } return y }
   for (let x = Math.max(mx, lo[0]! - margin); x <= Math.min(mx + SX - 1, hi[0]! + margin); x++) for (let z = Math.max(mz, lo[2]! - margin); z <= Math.min(mz + SZ - 1, hi[2]! + margin); z++) {
     const inside = view !== undefined || x >= lo[0]! && x <= hi[0]! && z >= lo[2]! && z <= hi[2]!; const before = !inside && (x + 0.5 - (lo[0]! + hi[0]!) / 2) * back[0]! + (z + 0.5 - (lo[2]! + hi[2]!) / 2) * back[2]! > 0 // trees and hills between the camera and the build stay out of the picture
-    const limit = before ? Math.min(my + SY, floor + 3) : my + SY; for (let y = my; y < limit; y++) { const i = id(x, y, z); if (i < 0) continue; for (const q of shapes[i]!.quads) draw(x, y, z, i, q, before && y === limit - 1) }
+    const limit = before ? Math.min(my + SY, edge(x, z) + 3 + Math.floor(Math.max(lo[0]! - x, x - hi[0]!, lo[2]! - z, z - hi[2]!) * Math.tan(pitch) * 0.8)) : my + SY; for (let y = my; y < limit; y++) { const i = id(x, y, z); if (i < 0) continue; for (const q of shapes[i]!.quads) draw(x, y, z, i, q, before && y === limit - 1) }
   }
   glassy.sort((a, b) => b.d - a.d).forEach(g => g.go())
   const out = Buffer.alloc((W * 3 + 1) * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let q = 0; q < 3; q++) { let v = 0; for (let a = 0; a < S; a++) for (let b = 0; b < S; b++) v += rgb[((y * S + a) * w + x * S + b) * 3 + q]!; out[y * (W * 3 + 1) + 1 + x * 3 + q] = Math.min(255, v / S / S) }

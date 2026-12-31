@@ -5,8 +5,8 @@ import { test } from 'node:test'
 import { encode, fort, venice } from '../planner/main.ts'
 import { planGarden } from '../planner/garden.ts'
 import { planMine } from '../planner/mine.ts'
-import { draw, inspect, invent } from '../planner/invent.ts'
-import { made, PIECES } from '../planner/pieces.ts'
+import { draw, GAPS, inspectBridge, inspect, invent } from '../planner/invent.ts'
+import { bridge, made, PIECES } from '../planner/pieces.ts'
 import { toBedrock, toJava } from '../planner/translate.ts'
 import { Volume } from '../planner/volume.ts'
 
@@ -73,6 +73,20 @@ test('mine: a railway without gaps from the storehouse to both levels, sealed of
   }
   assert.equal(seen.size, 4, [...seen].join())
 })
+const TOWER = "box(-4,0,-4,4,0,4,'stone_bricks'); for (const u of [-3,3]) for (const v of [-3,3]) box(u,1,v,u,12,v,'spruce_log'); disc(0,0,5,13,13,'spruce_planks'); ring(0,0,4,14,18,'spruce_planks'); cone(0,0,5,19,4,'spruce_slab')"
+const BLOCKS = new Set(['stone_bricks', 'spruce_log', 'spruce_planks', 'spruce_slab', 'air', 'tnt'])
+const HILLS = (x: number, z: number) => Math.round(84 + 16 * Math.sin(x / 19) + 13 * Math.cos(z / 23) + 6 * Math.sin((x + z) / 9))
+/** Hills with a lake in the low places. */
+const wild = () => { const water: [number, number, number, string][] = []; for (let x = -216; x < 216; x++) for (let z = -216; z < 216; z++) for (let y = HILLS(x, z) + 1; y <= 66; y++) water.push([x, y, z, 'minecraft:water[level=0]']); return land(432, HILLS, water, -64) }
+test('any land will do: hills and lakes are shaped to fit, with no cliffs at the edge', async () => {
+  const plans = { garden: planGarden, mine: planMine, azumaya: PIECES.azumaya, office: PIECES.office, tower: made({ say: 'a water tower' }, await draw(TOWER)) }
+  for (const [what, make] of Object.entries(plans)) for (const [x, z] of [[0, 0], [60, -70]] as const) {
+    const map = wild(); const p = make(map, { x, y: HILLS(x, z) + 1, z }, 0) as Exclude<ReturnType<typeof planGarden>, string>; assert.ok(typeof p !== 'string', `${what}: ${p}`); const { out, h } = decode(encode(map, p)); assert.equal(h.built, 0)
+    const solid = (a: number, y: number, c: number) => !/^minecraft:(air|water|\w*torch|\w*lantern|pink_petals|\w*fern|\w*grass|\w*carpet|\w*bush|\w*azalea)$/.test((out.get(`${a},${y},${c}`) ?? 'minecraft:' + map.name(a, y, c)).replace(/\[.*/, '')); const top = (a: number, c: number) => { let y = 150; while (!solid(a, y, c)) y--; return y }
+    const { min, max } = p.frame; let steep = 0; let looked = 0; for (let a = min[0]! - 1; a <= max[0]! + 1; a++) for (const c of [min[2]! - 2, max[2]! + 2]) { looked++; if (Math.abs(top(a, c) - min[1]!) > 6) steep++ } assert.ok(steep < looked * 0.05, `${what}: ${steep} of ${looked} edges are cliffs`)
+    if (h.regions) for (const k of out.keys()) { const [a, b, c] = k.split(',').map(Number) as [number, number, number]; assert.ok(h.regions.some((r: { min: number[]; max: number[] }) => a >= r.min[0]! && a <= r.max[0]! && b >= r.min[1]! && b <= r.max[1]! && c >= r.min[2]! && c <= r.max[2]!), `${what}: ${k} would not be undone`) }
+  }
+})
 test('mine: leaves buildings alone', () => { const e: [number, number, number, string][] = []; for (let x = -100; x < 100; x += 10) for (let z = -100; z < 100; z += 10) e.push([x, 71, z, 'minecraft:cobblestone']); assert.match(planMine(land(432, () => 70, e, -64), { x: 0, y: 70, z: 0 }) as string, /already built/) })
 test('garden: a dry walk from the gate to everything, water that stays put, and trees that keep their leaves', () => {
   const map = land(432, () => 70); const p = planGarden(map, { x: 0, y: 70, z: 0 }); assert.ok(typeof p !== 'string', String(p)); const { h, out } = decode(encode(map, p)); assert.equal(h.built, 0)
@@ -97,8 +111,6 @@ test('pieces: the azumaya fits into the garden, the office finds its own ground,
   }
 })
 
-const TOWER = "box(-4,0,-4,4,0,4,'stone_bricks'); for (const u of [-3,3]) for (const v of [-3,3]) box(u,1,v,u,12,v,'spruce_log'); disc(0,0,5,13,13,'spruce_planks'); ring(0,0,4,14,18,'spruce_planks'); cone(0,0,5,19,4,'spruce_slab')"
-const BLOCKS = new Set(['stone_bricks', 'spruce_log', 'spruce_planks', 'spruce_slab', 'air', 'tnt'])
 test('inventing: a new design is tried, corrected, saved and built', async () => {
   const asked: string[] = []; const dir = mkdtempSync(tmpdir() + '/sparky-'); const tries = ["dot(0,1,0,'wrong_block')", 'while (true) {}', TOWER]
   const file = await invent('water tower', dir, BLOCKS, async q => { asked.push(q); return { say: 'a water tower', code: tries[asked.length - 1]! } }); assert.equal(asked.length, 3); assert.match(asked[1]!, /no block called wrong_block/)
@@ -111,17 +123,33 @@ test('inventing: designs are locked in, and bad ones are refused', async () => {
   assert.match(inspect(await draw("box(-9,1,-9,9,1,9,'tnt')"), BLOCKS).join(), /tnt is not allowed/); assert.match(inspect(await draw("box(-3,0,-3,3,1,3,'stone_bricks'); box(-3,20,-3,3,21,3,'stone_bricks')"), BLOCKS).join(), /float/)
 })
 
-test('bridge: from a hilltop down to a low bank, over water too deep to see the bottom of', () => {
+test('bridge: from a hilltop down to a low bank, over water too deep to see the bottom of', async () => {
   const water: [number, number, number, string][] = []; for (let x = -60; x < 60; x++) for (let z = -54; z < -3; z++) for (let y = 30; y <= 62; y++) water.push([x, y, z, 'minecraft:water[level=0]'])
-  const map = land(272, (_x, z) => (z >= -3 ? 73 : z > -54 ? 29 : 62), water); const p = PIECES.bridge(map, { x: 0, y: 74, z: 0 }, 0); assert.ok(typeof p !== 'string', String(p)); const { out } = decode(encode(map, p))
+  const map = land(272, (_x, z) => (z >= -3 ? 73 : z > -54 ? 29 : 62), water); const p = await bridge(map, { x: 0, y: 74, z: 0 }, 0); assert.ok(typeof p !== 'string', String(p)); const { out } = decode(encode(map, p))
   const name = (x: number, y: number, z: number) => (out.get(`${x},${y},${z}`) ?? 'minecraft:' + map.name(x, y, z)).replace('minecraft:', ''); assert.ok([...walk(name, [0, 74, 0], 40)].some(k => Number(k.split(',')[2]) < -58), "can't cross")
 })
-test('bridge: reaches the other bank and can be walked, in every direction', () => {
+test('bridge: reaches the other bank and can be walked, in every direction', async () => {
   for (const look of [0, 1, 2, 3]) {
     const [fx, fz] = [[0, -1], [1, 0], [0, 1], [-1, 0]][look]!; const along = (x: number, z: number) => x * fx! + z * fz!; const river: [number, number, number, string][] = []
     const bank = (s: number) => (s > 6 && s < 36 ? 60 : s >= 36 ? 73 : 70); for (let x = -50; x < 50; x++) for (let z = -50; z < 50; z++) { const s = along(x, z); if (s > 6 && s < 36) for (let y = 61; y <= 68; y++) river.push([x, y, z, 'minecraft:water[level=0]']) }
-    const map = land(272, (x, z) => bank(along(x, z)), river); const p = PIECES.bridge(map, { x: 0, y: 71, z: 0 }, look); assert.ok(typeof p !== 'string', String(p)); const { h, out } = decode(encode(map, p)); assert.equal(h.built, 0)
+    const map = land(272, (x, z) => bank(along(x, z)), river); const p = await bridge(map, { x: 0, y: 71, z: 0 }, look); assert.ok(typeof p !== 'string', String(p)); const { h, out } = decode(encode(map, p)); assert.equal(h.built, 0)
     const name = (x: number, y: number, z: number) => (out.get(`${x},${y},${z}`) ?? 'minecraft:' + map.name(x, y, z)).replace('minecraft:', ''); const seen = walk(name, [0, 71, 0], 40); assert.ok([...seen].some(k => { const [x, , z] = k.split(',').map(Number); return along(x!, z!) > 40 }), `can't cross looking ${look}`)
   }
-  assert.match(PIECES.bridge(land(272, () => 70), { x: 0, y: 71, z: 0 }, 0) as string, /don't see any water/)
+  assert.match((await bridge(land(272, () => 70), { x: 0, y: 71, z: 0 }, 0)) as string, /don't see any water/)
+})
+
+test('bridge: a railroad trestle has an unbroken track to the far bank, in every direction', async () => {
+  for (const look of [0, 1, 2, 3]) {
+    const [fx, fz] = [[0, -1], [1, 0], [0, 1], [-1, 0]][look] as [number, number]; const along = (x: number, z: number) => x * fx + z * fz; const map = land(272, (x, z) => { const s = along(x, z); return s <= 4 ? 73 : s < 50 ? 45 : 64 })
+    const p = await bridge(map, { x: 0, y: 74, z: 0 }, look, 'railroad bridge and trellis'); assert.ok(typeof p !== 'string', String(p)); const { out, h } = decode(encode(map, p)); assert.equal(h.built, 0); assert.match(p.say, /trestle/)
+    const name = (x: number, y: number, z: number) => (out.get(`${x},${y},${z}`) ?? 'minecraft:' + map.name(x, y, z)).replace('minecraft:', ''); let [x, y, z] = [p.spot.x + fx, 74, p.spot.z + fz]; const NAMES = ['north', 'east', 'south', 'west']; let s = 0
+    for (;; s++) { const here = name(x, y, z); assert.match(here, /rail\[/, `no track at step ${s}: ${here}`); assert.equal(name(x, y + 1, z), 'air'); assert.doesNotMatch(name(x, y - 1, z), /^(air|water)/); if (along(x, z) >= 51) break; const up = here.includes(`ascending_${NAMES[look]}`); x += fx; z += fz; if (up) y++; else if (!/rail\[/.test(name(x, y, z))) { y--; assert.match(name(x, y, z), new RegExp(`ascending_${NAMES[(look + 2) % 4]}`), `track breaks at step ${s}`) } }
+    assert.ok([...out.values()].filter(q => /log/.test(q)).length > 300)
+  }
+})
+test('bridge: a new style is tried on several crossings, then fits the real one', async () => {
+  const good = "for (let v = 0; v <= length; v++) { const h = Math.round(far * v / length); box(-2, h, v, 2, h, v, 'spruce_planks'); if (v % 8 === 4) for (const u of [-2, 2]) box(u, bed(v, u) ?? -45, v, u, h - 1, v, 'spruce_log') }"; const blocks = new Set(['spruce_planks', 'spruce_log'])
+  for (const g of GAPS) { assert.deepEqual(inspectBridge(await draw(good, g), blocks, g), []); assert.match(inspectBridge(await draw("box(-2,0,0,2,0,9,'spruce_planks')", g), blocks, g).join(), /can't walk across/) }
+  const map = land(272, (_x, z) => (z >= -4 ? 73 : z > -50 ? 45 : 64)); const p = await bridge(map, { x: 0, y: 74, z: 0 }, 0, '', { say: 'a plank bridge' }, g => draw(good, g)); assert.ok(typeof p !== 'string', String(p)); const { out } = decode(encode(map, p))
+  const name = (x: number, y: number, z: number) => (out.get(`${x},${y},${z}`) ?? 'minecraft:' + map.name(x, y, z)).replace('minecraft:', ''); const seen = walk((x, y, z) => name(x, y, z), [0, 74, 0], 40); assert.ok(seen.size > 0); assert.equal(name(0, 73, -5), 'spruce_planks')
 })

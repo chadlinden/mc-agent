@@ -1,6 +1,7 @@
 // Runs one design with no way out: node starts this with --permission, so it has no files, network or other programs.
 import vm from 'node:vm'
 let code = ''; for await (const c of process.stdin) code += c
+const gap = code.startsWith('//GAP ') ? JSON.parse(code.slice(6, code.indexOf('\n'))) : null // for a bridge: what it has to cross
 const ops = []; let cells = 0; let seed = 7
 const n = v => { const i = Math.round(Number(v)); if (!Number.isFinite(i) || Math.abs(i) > 500) throw new Error(`bad coordinate: ${v}`); return i }
 const box = (u0, h0, v0, u1, h1, v1, block) => {
@@ -16,4 +17,4 @@ const cone = (u, v, r, h, tall, b) => { for (let i = 0; i < tall; i++) disc(u, v
 const sphere = (u, h, v, r, b, hollow = false) => { const R = Math.ceil(r); for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) { const d = Math.hypot(x, y, z); if (d <= r + 0.3 && (!hollow || d > r - 0.8)) dot(u + x, h + y, v + z, b) } }
 const line = (u0, h0, v0, u1, h1, v1, b) => { const s = Math.max(Math.abs(u1 - u0), Math.abs(h1 - h0), Math.abs(v1 - v0), 1); for (let i = 0; i <= s; i++) dot(u0 + (u1 - u0) * i / s, h0 + (h1 - h0) * i / s, v0 + (v1 - v0) * i / s, b) }
 const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
-try { const c = vm.createContext(Object.assign(Object.create(null), { box, dot, disc, ring, cone, sphere, line, random })); vm.runInContext(`'use strict';\n${code}`, c, { timeout: 8000 }); process.stdout.write(JSON.stringify({ ops })) } catch (e) { process.stdout.write(JSON.stringify({ problem: String(e?.message ?? e).slice(0, 300) })) }
+try { const c = vm.createContext(Object.assign(Object.create(null), { box, dot, disc, ring, cone, sphere, line, random }, gap ? { length: gap.length, far: gap.far, bed: (v, u = 0) => gap.bed[Math.max(0, Math.min(gap.length, Math.round(v)))]?.[Math.max(0, Math.min(24, Math.round(u) + 12))] ?? null } : {})); vm.runInContext(`'use strict';\n${code}`, c, { timeout: 8000 }); process.stdout.write(JSON.stringify({ ops })) } catch (e) { process.stdout.write(JSON.stringify({ problem: String(e?.message ?? e).slice(0, 300) })) }

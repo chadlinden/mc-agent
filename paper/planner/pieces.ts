@@ -1,5 +1,6 @@
 import type { Phase } from '../../bedrock/src/fort.ts'
 import { groundAt } from '../../bedrock/src/village.ts'
+import { blend, column as landAt } from './ground.ts'
 import type { Volume } from './volume.ts'
 
 const NAMES = ['north', 'east', 'south', 'west']; const TILE = 'deepslate_tile'
@@ -78,38 +79,39 @@ export const place = (piece: Piece) => (map: Volume, near: { x: number; y: numbe
   const spin = (k: number, u: number, w: number): [number, number] => (k === 0 ? [u, w] : k === 1 ? [-w, u] : k === 2 ? [-u, -w] : [w, -u])
   const [fx, fz] = spin(look, 0, -1); const ahead = Math.ceil(piece.deep / 2) + 4; const [ox, oz] = [near.x + fx * ahead, near.z + fz * ahead]
   const [rx, rz] = look % 2 ? [piece.deep >> 1, piece.wide >> 1] : [piece.wide >> 1, piece.deep >> 1]
-  const columns = new Map<number, { g: number; trees: number; moss: boolean } | null>()
+  const columns = new Map<number, { g: number; low: number; wet: boolean; trees: number; moss: boolean } | null>()
   /** One column of land, or null where he mustn't build. */
   const column = (x: number, z: number) => {
     const k = (x + 500000) * 1000003 + z; let c = columns.get(k); if (c !== undefined) return c
-    const g = groundAt(map as never, x, z, near.y); c = g === null || map.isWater(x, g + 1, z) || !map.isNatural(x, g, z) || map.name(x, g, z) === 'gravel' ? null : { g, trees: 0, moss: map.name(x, g, z) === 'moss_block' }
+    const l = landAt(map, x, z); c = !l || !map.isNatural(x, l.g, z) || map.name(x, l.g, z) === 'gravel' && !l.wet ? null : { g: l.top, low: l.g, wet: l.wet, trees: 0, moss: map.name(x, l.g, z) === 'moss_block' }
     if (c) for (let h = c.g + 1; h <= c.g + piece.tall; h++) { if (!map.isNatural(x, h, z)) { c = null; break } if (/_(log|leaves)$/.test(map.name(x, h, z))) c.trees++ }
     columns.set(k, c); return c
   }
-  let best: { x: number; z: number; y: number; low: number; cost: number } | null = null
+  let best: { x: number; z: number; y: number; low: number; high: number; cost: number } | null = null
   for (let dx = -piece.roam; dx <= piece.roam; dx += 2) for (let dz = -piece.roam; dz <= piece.roam; dz += 2) {
     const far = Math.hypot(dx, dz); if (far > piece.roam) continue
     const [cx, cz] = [ox + dx, oz + dz]; if (Math.abs(cx - near.x) <= rx + 1 && Math.abs(cz - near.z) <= rz + 1) continue // not on top of the player
-    const hs: number[] = []; let trees = 0; let moss = 0; let bad = false
-    for (let x = cx - rx - 1; x <= cx + rx + 1 && !bad; x++) for (let z = cz - rz - 1; z <= cz + rz + 1; z++) { const c = column(x, z); if (!c) { bad = true; break } hs.push(c.g); trees += c.trees; if (c.moss) moss++ }
+    const hs: number[] = []; let trees = 0; let moss = 0; let wet = 0; let low = Infinity; let bad = false
+    for (let x = cx - rx - 1; x <= cx + rx + 1 && !bad; x++) for (let z = cz - rz - 1; z <= cz + rz + 1; z++) { const c = column(x, z); if (!c) { bad = true; break } hs.push(c.g); low = Math.min(low, c.low); if (c.wet) wet++; trees += c.trees; if (c.moss) moss++ }
     if (bad) continue
-    hs.sort((a, b) => a - b); const y = hs[hs.length >> 1]!; const cost = far * 0.25 + Math.hypot(cx - near.x, cz - near.z) * 0.25 - (piece.garden ? Math.min(1, moss / hs.length * 3) * 6 : 0) + trees * 0.04 + (hs.at(-1)! - hs[0]!) * 2.5
-    if (hs.at(-1)! - hs[0]! <= 6 + piece.wide / 8 && (!best || cost < best.cost)) best = { x: cx, z: cz, y, low: hs[0]!, cost }
+    hs.sort((a, b) => a - b); const y = hs[hs.length >> 1]!; const cost = far * 0.25 + Math.hypot(cx - near.x, cz - near.z) * 0.25 - (piece.garden ? Math.min(1, moss / hs.length * 3) * 6 : 0) + trees * 0.04 + wet / hs.length * 30 + (hs.at(-1)! - hs[0]!) * 2.5
+    if (!best || cost < best.cost) best = { x: cx, z: cz, y, low, high: hs.at(-1)!, cost }
   }
-  if (!best) return "I can't fit that in near here. Stand by a clear, fairly flat spot and ask me again."
+  if (!best) return "I can't find room for that near here without knocking something down. Try an emptier spot."
   const phases: Phase[] = []; const spot = best
   const box: Box = (u0, h0, v0, u1, h1, v1, block) => {
     const [a, b] = spin(look, u0, v0); const [c, d] = spin(look, u1, v1); const turned = block.replace(/facing=(\w+)/, (_, f) => `facing=${NAMES.includes(f) ? NAMES[(NAMES.indexOf(f) + look) % 4] : f}`)
     phases.at(-1)!.orders.push({ text: `/fill ${spot.x + Math.min(a, c)} ${spot.y + h0} ${spot.z + Math.min(b, d)} ${spot.x + Math.max(a, c)} ${spot.y + h1} ${spot.z + Math.max(b, d)} ${turned}`, at: near })
   }
   phases.push({ name: 'clearing the spot', orders: [] }); const [hw, hd] = [piece.wide >> 1, piece.deep >> 1]
-  for (let h = 1; h <= piece.tall; h += 16) box(-hw, h, -hd, hw, Math.min(piece.tall, h + 15), hd, 'air'); if (spot.low <= spot.y) box(-hw + 1, spot.low - spot.y - 1, -hd + 1, hw - 1, -1, hd - 1, 'stone'); box(-hw, 0, -hd, hw, 0, hd, 'grass_block')
+  const clear = Math.min(map.min[1]! + map.size[1]! - 1 - spot.y, Math.max(piece.tall, spot.high - spot.y + 16)); for (let h = 1; h <= clear; h += 16) box(-hw, h, -hd, hw, Math.min(clear, h + 15), hd, 'air'); if (spot.low <= spot.y) box(-hw + 1, spot.low - spot.y - 1, -hd + 1, hw - 1, -1, hd - 1, 'stone'); box(-hw, 0, -hd, hw, 0, hd, 'grass_block')
+  phases.push(blend(map, spot.x - rx, spot.z - rz, spot.x + rx, spot.z + rz, spot.y, 16))
   piece.draw(box, (u, h, v, b) => box(u, h, v, u, h, v, b), name => { phases.push({ name, orders: [] }) })
-  const [sx, sz] = spin(look, 0, hd + 1); return { say: `${piece.say}, at ${spot.x} ${spot.y + 1} ${spot.z}`, phases, spot: { x: spot.x + sx, y: spot.y + 1, z: spot.z + sz } }
+  const [sx, sz] = spin(look, 0, hd + 1); return { say: `${piece.say}, at ${spot.x} ${spot.y + 1} ${spot.z}`, phases, spot: { x: spot.x + sx, y: spot.y + 1, z: spot.z + sz }, frame: { min: [spot.x - rx, spot.y, spot.z - rz], max: [spot.x + rx, spot.y + piece.tall, spot.z + rz] } }
 }
 
-/** A bridge over the water or gap the player is looking across: railings, lanterns, and piers down to the bottom. */
-export function bridge(map: Volume, near: { x: number; y: number; z: number }, look = 0) {
+/** The crossing the player is looking over: where it starts and ends, and how high each bank is. */
+function crossing(map: Volume, near: { x: number; y: number; z: number }, look = 0) {
   const [fx, fz] = [[0, -1], [1, 0], [0, 1], [-1, 0]][look] as [number, number]; const [sx, sz] = [-fz, fx]
   const at = (s: number, v: number): [number, number] => [near.x + fx * s + sx * v, near.z + fz * s + sz * v]
   /** The ground at a step along the way. Too deep to see the bottom counts as a gap; null is land he can't see at all. */
@@ -119,6 +121,11 @@ export function bridge(map: Volume, near: { x: number; y: number; z: number }, l
   for (; from < 48; from++) { const n = land(from + 1); if (!n || n.wet || n.g < y0 - 2) break; y0 = n.g } if (from >= 48) return "I don't see any water or gap that way. Stand at the edge, look across it, and ask me again."
   let to = from + 2; let y1 = 0; for (; to < 118; to++) { const [a, b] = [land(to), land(to + 1)]; if (!a || !b) return "I can't see the other side from here. Try a narrower spot."; const low = y0 - 4 - (to - from) * 0.25; if (!a.wet && !b.wet && a.g >= low && b.g >= low) { y1 = a.g; break } } if (to >= 118) return "It's too far across there for one bridge. Try a narrower spot."
   let start = from - 1; let end = to + 1; while (Math.abs(y1 - y0) > (end - start) * 0.3 && end < 124) { end++; const l = land(end); if (l && !l.wet) y1 = l.g }
+  return { at, land, from, to, start, end, y0, y1 }
+}
+type Crossing = Exclude<ReturnType<typeof crossing>, string>
+/** Stone and timber: railings, lanterns, and piers down to the bottom. */
+function stone(map: Volume, near: { x: number; y: number; z: number }, look: number, { at, land, from, to, start, end, y0, y1 }: Crossing) {
   const n = end - start; const rise = Math.min(7, Math.max(1, Math.round(n / 9))); const phases: Phase[] = [{ name: 'clearing the way', orders: [] }]; const put = (s0: number, h0: number, v0: number, s1: number, h1: number, v1: number, block: string) => { if (h1 < h0) return; const [a, b] = at(s0, v0); const [c, d] = at(s1, v1); phases.at(-1)!.orders.push({ text: `/fill ${Math.min(a, c)} ${h0} ${Math.min(b, d)} ${Math.max(a, c)} ${h1} ${Math.max(b, d)} ${block}`, at: near }) }
   const top = (s: number) => { const t = (s - start) / n; return Math.round((y0 + 1 + (y1 - y0) * t + 4 * rise * t * (1 - t)) * 2) / 2 } // walking height, half a block at a time
   for (let s = start; s <= end; s++) for (let v = -3; v <= 3; v++) for (let h = Math.floor(top(s)); h <= Math.floor(top(s)) + 5; h++) { const [x, z] = at(s, v); if (!map.isNatural(x, h, z)) return "Something's already built in the way there. Try a little to one side." }
@@ -130,7 +137,55 @@ export function bridge(map: Volume, near: { x: number; y: number; z: number }, l
     for (const v of [-3, 3]) { put(s, d, v, s, d, v, 'stone_bricks'); put(s, d + 1, v, s, d + 1, v, 'stone_brick_wall'); if ((s - start) % span === 0 || s === end) { put(s, d + 1, v, s, d + 1, v, 'chiseled_stone_bricks'); put(s, d + 2, v, s, d + 2, v, 'lantern') } } }
   const [px, pz] = at(start - 1, 0); return { say: `a bridge ${to - from - 1} blocks across, going ${NAMES[look]} to the other side`, phases, spot: { x: px, y: y0 + 1, z: pz } }
 }
-export const PIECES = { azumaya: place(azumaya), office: place(office), bridge }
+
+/** A timber railroad trestle: a working track, on braced wooden bents that spread toward the ground. */
+function trestle(map: Volume, near: { x: number; y: number; z: number }, look: number, { at, land, from, to, start, end, y0, y1 }: Crossing) {
+  const n = end - start; const phases: Phase[] = []; const phase = (name: string) => { phases.push({ name, orders: [] }) }
+  const put = (s0: number, h0: number, v0: number, s1: number, h1: number, v1: number, block: string) => { if (h1 < h0) return; const [a, b] = at(s0, v0); const [c, d] = at(s1, v1); phases.at(-1)!.orders.push({ text: `/fill ${Math.min(a, c)} ${h0} ${Math.min(b, d)} ${Math.max(a, c)} ${h1} ${Math.max(b, d)} ${block}`, at: near }) }
+  const [ahead, behind] = [NAMES[look]!, NAMES[(look + 2) % 4]!]; const [lengthways, sideways] = look % 2 ? ['x', 'z'] : ['z', 'x']; const track = look % 2 ? 'east_west' : 'north_south'
+  const deck = Array.from({ length: n + 1 }, (_, i) => Math.round(y0 + (y1 - y0) * i / n)); const D = (s: number) => deck[s - start]! // the layer the track lies on
+  const low = map.min[1]! + 1; const foot = (s: number, v: number) => { const l = land(s, v); return !l || l.deep ? low : l.g }
+  for (let s = start; s <= end; s++) for (let v = -2; v <= 2; v++) for (let h = D(s); h <= D(s) + 5; h++) { const [x, z] = at(s, v); if (!map.isNatural(x, h, z)) return "Something's already built in the way there. Try a little to one side." }
+  phase('clearing the way'); for (let s = start; s <= end; s++) put(s, D(s) + 1, -2, s, D(s) + 5, 2, 'air')
+  phase('the bents'); const bents: number[] = []; const count = Math.max(1, Math.round((to - from) / 5)); for (let i = 0; i <= count; i++) { const s = Math.round(from + 1 + (to - from - 2) * i / count); if (!bents.includes(s)) bents.push(s) }
+  const out = (s: number, h: number) => 2 + Math.floor((D(s) - 2 - h) / 6) // how far out the leaning legs are at a height
+  for (const s of bents) {
+    const top = D(s) - 2; put(s, top, -3, s, top, 3, `dark_oak_log[axis=${sideways}]`)
+    for (const v of [-1, 1]) put(s, foot(s, v), v, s, top - 1, v, 'spruce_log[axis=y]')
+    for (const side of [-1, 1]) for (let h = top - 1; h >= low; h--) { const v = side * out(s, h); if (h < foot(s, v)) break; put(s, h, v, s, h, v, 'dark_oak_log[axis=y]') }
+    for (let h = top - 6; h > low; h -= 6) { const w = out(s, h); if (h <= foot(s, 0)) break; put(s, h, -w, s, h, w, `stripped_spruce_log[axis=${sideways}]`); for (let q = 1; q < 6; q++) { const v = Math.round(-w + 2 * w * q / 6); for (const side of [-1, 1]) { const [x, z] = at(s, v * side); if (h + q < top && Math.abs(v) !== 1 && h + q > foot(s, v * side)) { void x; void z; put(s, h + q, v * side, s, h + q, v * side, 'spruce_fence') } } } }
+  }
+  phase('the long braces'); for (let i = 1; i < bents.length; i++) { const [a, b] = [bents[i - 1]!, bents[i]!]; const top = Math.min(D(a), D(b)) - 2; for (let h = top - 6; h > low; h -= 6) for (const side of [-1, 1]) { const v = side * out(D(a) < D(b) ? a : b, h); let clear = true; for (let s = a; s <= b; s++) if (h <= foot(s, v)) clear = false; if (clear && b - a > 1) put(a + 1, h, v, b - 1, h, v, `spruce_log[axis=${lengthways}]`) } }
+  phase('the track'); const lamps = Math.max(6, Math.round(n / Math.max(1, Math.round(n / 10))))
+  for (let s = start; s <= end; s++) {
+    const d = D(s); for (const v of [-2, 2]) put(s, d - 1, v, s, d - 1, v, `dark_oak_log[axis=${lengthways}]`); put(s, d - 1, -1, s, d - 1, 1, 'spruce_planks')
+    put(s, d, -2, s, d, 2, (s - start) % 2 ? 'spruce_planks' : `stripped_dark_oak_log[axis=${sideways}]`)
+    const power = (s - start) % 6 === 2; if (power) put(s, d, 0, s, d, 0, 'redstone_block')
+    const shape = s < end && D(s + 1) > d ? `ascending_${ahead}` : s > start && D(s - 1) > d ? `ascending_${behind}` : track
+    const near2 = power || (s - start) % 6 === 1 || (s - start) % 6 === 3; put(s, d + 1, 0, s, d + 1, 0, near2 ? `powered_rail[shape=${shape},powered=true]` : `rail[shape=${shape}]`)
+    for (const v of [-2, 2]) { const post = (s - start) % lamps === 0 || s === end; put(s, d + 1, v, s, d + 1, v, post ? 'dark_oak_log[axis=y]' : 'dark_oak_fence'); if (post) put(s, d + 2, v, s, d + 2, v, 'lantern') }
+  }
+  const [cx, cz] = at(start, 0); phases.at(-1)!.orders.push({ text: `/summon minecart ${cx} ${D(start) + 1} ${cz}`, at: near })
+  const [px, pz] = at(start - 1, 0); return { say: `a timber railroad trestle ${to - from - 1} blocks across, going ${NAMES[look]}, with a working track and a cart to ride`, phases, spot: { x: px, y: y0 + 1, z: pz } }
+}
+
+export interface Gap { length: number; far: number; bed: (number | null)[][] }
+/** What a designer gets to know about a crossing: its length, how much higher the far bank is, and the ground under it. */
+const gapOf = ({ land, start, end, y0, y1 }: Crossing): Gap => ({ length: end - start, far: y1 - y0, bed: Array.from({ length: end - start + 1 }, (_, i) => Array.from({ length: 25 }, (_, k) => { const l = land(start + i, k - 12); return !l || l.deep ? null : l.g - y0 })) })
+
+type Design = { say: string }; type Boxes = [number, number, number, number, number, number, string][]
+/** A bridge in whatever style was asked for. Some are his own; the rest come from the library, drawn to fit this crossing. */
+export async function bridge(map: Volume, near: { x: number; y: number; z: number }, look = 0, words = '', design?: Design, draw?: (gap: Gap) => Promise<Boxes>) {
+  const c = crossing(map, near, look); if (typeof c === 'string') return c
+  if (!design || !draw) return (/rail|train|trestle|trellis|track/.test(words) ? trestle : stone)(map, near, look, c)
+  const ops = await draw(gapOf(c)); const phases: Phase[] = [{ name: 'clearing the way', orders: [] }, { name: 'the bridge', orders: [] }]; let [wide, top] = [1, 0]; for (const [a, , , x, y, , b] of ops) if (b !== 'air') { wide = Math.max(wide, Math.abs(a), Math.abs(x)); top = Math.max(top, y) }
+  const put = (n: number, u0: number, h0: number, s0: number, u1: number, h1: number, s1: number, block: string) => { const [a, b] = c.at(c.start + s0, u0); const [d, e] = c.at(c.start + s1, u1); const turned = block.replace(/facing=(\w+)/, (_, f) => `facing=${NAMES.includes(f) ? NAMES[(NAMES.indexOf(f) + look + 2) % 4] : f}`).replace(/axis=([xz])/, (_, q) => `axis=${look % 2 ? (q === 'x' ? 'z' : 'x') : q}`); phases[n]!.orders.push({ text: `/fill ${Math.min(a, d)} ${c.y0 + h0} ${Math.min(b, e)} ${Math.max(a, d)} ${c.y0 + h1} ${Math.max(b, e)} ${turned}`, at: near }) }
+  const deck: number[] = []; for (const [a, , s0, x, y, s1, b] of ops) if (b !== 'air' && a <= 0 && x >= 0) for (let s = Math.max(0, s0); s <= Math.min(c.end - c.start, s1); s++) if (deck[s] === undefined || y < deck[s]!) deck[s] = y
+  for (let s = 0; s <= c.end - c.start; s++) for (let u = -wide; u <= wide; u++) { const [x, z] = c.at(c.start + s, u); const l = c.land(c.start + s, u); for (let h = (l && !l.deep ? l.g : c.y0) + 1; h <= c.y0 + top + 2; h++) { if (!map.isNatural(x, h, z)) return "Something's already built in the way there. Try a little to one side."; if (/_(log|leaves)$|vine|bamboo/.test(map.name(x, h, z))) put(0, u, h - c.y0, s, u, h - c.y0, s, 'air') } }
+  for (const [a, b, s0, x, y, s1, block] of ops) put(1, a, b, s0, x, y, s1, block)
+  const [px, pz] = c.at(c.start - 1, 0); return { say: `${design.say}, ${c.to - c.from - 1} blocks across, going ${NAMES[look]}`, phases, spot: { x: px, y: c.y0 + 1, z: pz } }
+}
+export const PIECES = { azumaya: place(azumaya), office: place(office) }
 
 /** A design from the library, made of the boxes it drew when it was run. */
 export const made = (d: { say: string }, ops: [number, number, number, number, number, number, string][]) => {
