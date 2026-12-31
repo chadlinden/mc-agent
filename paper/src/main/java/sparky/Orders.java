@@ -4,10 +4,10 @@ import java.util.Locale;
 
 /** Turns what a player says into something Sparky can do. */
 final class Orders {
-    enum Kind { HELP, FOLLOW, STAY, FIGHT, PEACE, FORTIFY, MINE, MINE_REPORT, MINE_STOP, MINE_START, VENICE, OTHER_CITY, YES, NO, STOP, RESUME, UNDO, REPAIR, LIST, VISIT, UNKNOWN }
+    enum Kind { HELP, FOLLOW, STAY, FIGHT, PEACE, FORTIFY, MINE, MINE_REPORT, MINE_STOP, MINE_START, VENICE, GARDEN, AZUMAYA, OFFICE, CREATE, OTHER_CITY, YES, NO, STOP, RESUME, UNDO, REPAIR, LIST, VISIT, UNKNOWN }
 
     static Kind parse(String said) {
-        String t = said.toLowerCase(Locale.ROOT).replaceAll("[’']", "").replaceAll("[^a-z ]", " ").replaceAll("\\b(hey|hi|please|sparky|can you|could you|now|ok|okay)\\b", " ").replaceAll("\\s+", " ").trim();
+        String t = said.toLowerCase(Locale.ROOT).replaceAll("[’']", "").replaceAll("[^a-z ]", " ").replaceAll("\\b(hey|hi|please|spark(?:y|ey|ie)?|can you|could you|now|ok|okay|alright|all right|um|uh)\\b", " ").replaceAll("\\s+", " ").trim();
         if (said.toLowerCase(Locale.ROOT).matches(".*what (can|do|could) you do.*") || t.matches("(help|commands|list commands|what)")) return Kind.HELP;
         if (t.matches("(stop|pause|quit) (the )?(mine|mining|digging)")) return Kind.MINE_STOP;
         if (t.matches("(start|resume|keep|restart|open) (the )?(mine|mining|digging)")) return Kind.MINE_START;
@@ -28,7 +28,17 @@ final class Orders {
         if (t.matches("(follow( me| us)?|come( here| on| with me| to me)?|lets go|here)")) return Kind.FOLLOW;
         if (t.matches("(stay|stop|wait)( here| there| put)?|stop following( me)?")) return Kind.STAY;
         if (t.matches("(fight|attack|defend|protect)( me| us| them| it)?|help me")) return Kind.FIGHT;
-        return Kind.UNKNOWN;
+        String thing = thing(said); if (thing == null) return Kind.UNKNOWN;
+        if (thing.matches("(\\w+ )?(zen|japanese) garden")) return Kind.GARDEN;
+        if (thing.matches("(.* )?(azumaya|pavilion)")) return Kind.AZUMAYA;
+        if (thing.matches("((big|tall|modern|glass) )*office( building| tower| block)?")) return Kind.OFFICE;
+        return Kind.CREATE;
+    }
+    private static final java.util.regex.Pattern WANT = java.util.regex.Pattern.compile("(?:^|.* )(?:build|make|give|create|design|add|put|place|get|want|like)(?: (?:me|us|up|in|to have))*(?: (?:a|an|the|another|some|one))? (.+?)(?: (?:(?:right |over |up )?(?:here|there)|in front of (?:me|us)|next to (?:me|us|it|that)|by (?:me|us|it)|at))*$");
+    /** What a player asks him to build, such as "water tower", or null. */
+    static String thing(String said) {
+        String t = said.toLowerCase(Locale.ROOT).replaceAll("[’']", "").replaceAll("[^a-z ]", " ").replaceAll("\\b(hey|please|spark(?:y|ey|ie)?|can you|could you|now|ok|okay|alright|all right|um|uh|then|and then)\\b", " ").replaceAll("\\s+", " ").trim();
+        var m = WANT.matcher(t); if (!m.matches()) return null; String x = m.group(1).trim(); return x.isEmpty() || x.length() > 80 || x.matches("(it|that|this|something|anything|one|here|there)") ? null : x;
     }
     /** Reads "at 100 -200" or "at 100 70 -200" as x and z. */
     static int[] place(String said) {

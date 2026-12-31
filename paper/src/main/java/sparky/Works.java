@@ -24,31 +24,52 @@ final class Works {
     boolean busy() { return job != null || thinking; }
 
     // ---- planning
-    void plan(String kind, Player p) { plan(kind, p, p.getLocation()); }
-    void plan(String kind, Player p, Location where) {
+    void plan(String kind, Player p, Location where) { plan(kind, p, where, null); }
+    private Path library() { return plugin.getDataFolder().toPath().resolve("designs").toAbsolutePath(); }
+    private static String slug(String s) { String t = s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", ""); return t.substring(0, Math.min(40, t.length())); }
+
+    /** Builds something from the library, or works out a new design first and keeps it. */
+    void create(String thing, Player p, Location at) {
+        if (busy()) { plugin.say("I'm still busy with the last job. Say \"sparky stop building\" to stop it."); return; }
+        boolean fresh = thing.matches("(new|different) .+"); String want = thing.replaceFirst("^(new|different) ", ""); Path known = library().resolve(slug(want) + ".json");
+        if (Files.exists(known) && !fresh) { plan("made", p, at, known); return; }
+        thinking = true; offer = null; plugin.say((fresh ? "A new one, okay. " : "I've never built that before. ") + "Let me work out how to make a " + want + ". This can take a few minutes.");
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                Path list = dir.resolve("blocks.tmp").toAbsolutePath(); Files.write(list, Arrays.stream(Material.values()).filter(m -> !m.isLegacy() && m.isBlock()).map(m -> m.getKey().getKey()).toList());
+                Process run = new ProcessBuilder(plugin.getConfig().getString("node", "node"), plugin.file("invent.mjs").toString(), want, library().toString(), list.toString(), plugin.getConfig().getString("claude", "claude"), plugin.getConfig().getString("design-model", "opus")).redirectErrorStream(true).start(); run.getOutputStream().close();
+                String said = new String(run.getInputStream().readAllBytes()).trim(); run.waitFor(); return said.substring(said.lastIndexOf('\n') + 1);
+            } catch (IOException | InterruptedException e) { throw new CompletionException(e); }
+        }).whenComplete((said, bad) -> plugin.sync(() -> {
+            thinking = false; JsonObject a = null; try { if (bad == null) a = com.google.gson.JsonParser.parseString(said).getAsJsonObject(); } catch (RuntimeException e) { plugin.getLogger().warning("designer said: " + said); }
+            if (a == null || !a.has("file")) { plugin.getLogger().warning("no design: " + (bad != null ? bad : said)); plugin.say("I couldn't work out how to build that one. Try describing it another way."); return; }
+            plugin.say("Got it! I'll remember how to build that from now on."); plan("made", p, at, Path.of(a.get("file").getAsString()));
+        }));
+    }
+    void plan(String kind, Player p, Location where, Path design) {
         if (busy()) { plugin.say("I'm still busy with the last job. Say \"sparky stop building\" to stop it."); return; }
         thinking = true; offer = null;
-        plugin.say(kind.equals("fort") ? "Let me look at this village..." : kind.equals("mine") ? "Let me look at the land, and what's under it..." : "Let me look for a good empty spot. This can take a minute or two...");
-        search(kind, p, where.getWorld(), where, !kind.equals("venice") ? new int[][] {{0, 0}} : new int[][] {{0, 0}, {24, 0}, {-24, 0}, {0, 24}, {0, -24}, {24, 24}, {-24, -24}, {24, -24}, {-24, 24}}, 0);
+        plugin.say(kind.equals("fort") ? "Let me look at this village..." : kind.equals("mine") ? "Let me look at the land, and what's under it..." : Set.of("made", "azumaya", "office").contains(kind) ? "Let me find a good spot for it..." : "Let me look for a good empty spot. This can take a minute or two...");
+        search(kind, design, Math.floorMod(Math.round(where.getYaw() / 90f) + 2, 4), p, where.getWorld(), where, !kind.equals("venice") ? new int[][] {{0, 0}} : new int[][] {{0, 0}, {24, 0}, {-24, 0}, {0, 24}, {0, -24}, {24, 24}, {-24, -24}, {24, -24}, {-24, 24}}, 0);
     }
-    private void search(String kind, Player p, World w, Location near, int[][] stops, int n) {
+    private void search(String kind, Path design, int look, Player p, World w, Location near, int[][] stops, int n) {
         boolean fort = kind.equals("fort"), here = !kind.equals("venice"), mine = kind.equals("mine"); int cx = (near.getBlockX() >> 4) + stops[n][0], cz = (near.getBlockZ() >> 4) + stops[n][1];
         Path map = dir.resolve("map.tmp"), out = dir.resolve("plan.tmp");
         int low = mine ? w.getMinHeight() : fort ? Math.max(w.getMinHeight(), near.getBlockY() - 60) : 30, high = mine ? 170 : fort ? Math.min(w.getMaxHeight() - 1, near.getBlockY() + 80) : 190;
-        Scan.write(plugin, w, cx, cz, fort ? 10 : 13, low, high, map).thenApplyAsync(v -> {
+        Scan.write(plugin, w, cx, cz, fort ? 10 : Set.of("made", "azumaya", "office").contains(kind) ? 8 : 13, low, high, map).thenApplyAsync(v -> {
             try {
-                Process run = new ProcessBuilder(plugin.getConfig().getString("node", "node"), plugin.planner().toString(), kind, map.toString(), out.toString(), "" + (here ? near.getBlockX() : (cx << 4) + 8), "" + near.getBlockY(), "" + (here ? near.getBlockZ() : (cz << 4) + 8)).redirectErrorStream(true).start();
+                Process run = new ProcessBuilder(plugin.getConfig().getString("node", "node"), plugin.planner().toString(), kind, map.toString(), out.toString(), "" + (here ? near.getBlockX() : (cx << 4) + 8), "" + near.getBlockY(), "" + (here ? near.getBlockZ() : (cz << 4) + 8), "" + look, design == null ? "" : design.toString()).redirectErrorStream(true).start();
                 String said = new String(run.getInputStream().readAllBytes()).trim(); if (run.waitFor() != 0) throw new IOException(said);
                 Files.deleteIfExists(map); return said.substring(said.lastIndexOf('\n') + 1);
             } catch (IOException | InterruptedException e) { throw new CompletionException(e); }
         }).whenComplete((said, bad) -> plugin.sync(() -> {
             try {
                 if (bad != null) throw new IOException(bad);
-                if (said.contains("NOSITE") && n + 1 < stops.length) { search(kind, p, w, near, stops, n + 1); return; }
+                if (said.contains("NOSITE") && n + 1 < stops.length) { search(kind, design, look, p, w, near, stops, n + 1); return; }
                 thinking = false;
                 if (said.contains("NOSITE")) { plugin.say("I couldn't find an empty spot big enough near here. Travel somewhere flatter and ask me again."); return; }
                 if (!said.contains("\"ok\"")) { plugin.say(com.google.gson.JsonParser.parseString(said).getAsJsonObject().get("problem").getAsString()); return; }
-                Path file = dir.resolve(kind + "-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".plan"); Files.move(out, file);
+                Path file = dir.resolve((design == null ? kind : "made-" + design.getFileName().toString().replace(".json", "")) + "-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".plan"); Files.move(out, file);
                 offer = new Offer(kind, new Plan(file), file, w, System.currentTimeMillis());
                 plugin.say("I can build " + offer.plan.say + ". That's " + String.format("%,d", offer.plan.count) + " blocks.");
                 if (offer.plan.built > 0) plugin.say("Careful: about " + String.format("%,d", offer.plan.built) + " blocks that look built by someone are in the way and would be replaced.");
@@ -73,16 +94,20 @@ final class Works {
     private YamlConfiguration load(String id) { return YamlConfiguration.loadConfiguration(note(id).toFile()); }
     private void save(String id, YamlConfiguration c) { try { c.save(note(id).toFile()); } catch (IOException e) { plugin.getLogger().severe("could not save " + id + ": " + e); } }
     private void state(String id, String s) { YamlConfiguration c = load(id); c.set("state", s); save(id, c); }
-    List<String> builds() { try (var s = Files.list(dir)) { return new ArrayList<>(s.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".yml")).map(f -> f.replace(".yml", "")).sorted(Comparator.comparing((String f) -> f.substring(f.indexOf('-')))).toList()); } catch (IOException e) { return new ArrayList<>(); } }
+    List<String> builds() { try (var s = Files.list(dir)) { return new ArrayList<>(s.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".yml")).map(f -> f.replace(".yml", "")).sorted(Comparator.comparing((String f) -> f.substring(Math.max(0, f.length() - 15)))).toList()); } catch (IOException e) { return new ArrayList<>(); } }
     private String latest(java.util.function.Predicate<String> ok) { List<String> b = builds(); for (int i = b.size() - 1; i >= 0; i--) if (ok.test(load(b.get(i)).getString("state"))) return b.get(i); return null; }
+    static String title(String id) { String k = id.replaceFirst("-\\d{8}-\\d{6}$", ""); return switch (k) { case "fort" -> "Village wall"; case "mine" -> "Mining town"; case "venice" -> "Venice"; case "garden" -> "Zen garden"; case "azumaya" -> "Azumaya"; case "office" -> "Office building"; default -> { String t = k.replaceFirst("^made-", "").replace('_', ' '); yield Character.toUpperCase(t.charAt(0)) + t.substring(1); } }; }
+    List<String> designs() { try (var s = Files.list(library())) { return s.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".json")).map(f -> f.replace(".json", "").replace('_', ' ')).sorted().toList(); } catch (IOException e) { return List.of(); } }
     void list() {
         List<String> b = builds(); b.removeIf(id -> "undone".equals(load(id).getString("state")));
         if (b.isEmpty()) { plugin.say("I haven't built anything here yet."); return; }
-        for (String id : b.subList(Math.max(0, b.size() - 5), b.size())) { var c = load(id); var s = c.getIntegerList("spot"); plugin.say((id.startsWith("fort") ? "Village wall" : id.startsWith("mine") ? "Mining town" : "Venice") + " at " + s.get(0) + " " + s.get(1) + " " + s.get(2) + (c.getString("state").equals("done") ? "" : " (not finished)")); }
+        for (String id : b.subList(Math.max(0, b.size() - 5), b.size())) { var c = load(id); var s = c.getIntegerList("spot"); plugin.say(title(id) + " at " + s.get(0) + " " + s.get(1) + " " + s.get(2) + (c.getString("state").equals("done") ? "" : " (not finished)")); }
     }
     void visit(Player p, String said) {
-        String t = said.toLowerCase(Locale.ROOT), kind = t.matches(".*\\b(mine|mining)\\b.*") ? "mine" : t.contains("venice") ? "venice" : t.matches(".*\\b(wall|village|fort)\\b.*") ? "fort" : "";
-        List<String> b = builds(); String id = null; for (String i : b) if (i.startsWith(kind) && !"undone".equals(load(i).getString("state"))) id = i; if (id == null) { plugin.say("I haven't built anything here yet."); return; }
+        String t = said.toLowerCase(Locale.ROOT); String id = null, any = null;
+        for (String i : builds()) { if ("undone".equals(load(i).getString("state"))) continue; any = i; for (String word : title(i).toLowerCase(Locale.ROOT).split(" ")) if (word.length() > 2 && t.matches(".*\\b" + word + "\\b.*") || i.startsWith("mine") && t.contains("mine")) id = i; }
+        if (id == null && t.matches(".*\\b(there|it)\\b.*")) id = any;
+        if (id == null) { plugin.say("I'm not sure where you mean. Ask me \"what have you built\"."); return; }
         var c = load(id); var s = c.getIntegerList("spot"); World w = Bukkit.getWorld(c.getString("world")); if (w == null) return;
         w.getChunkAtAsync(s.get(0) >> 4, s.get(2) >> 4).thenAccept(k -> plugin.sync(() -> { Block at = w.getBlockAt(s.get(0), s.get(1), s.get(2)); while (at.getY() < w.getMaxHeight() - 2 && !(at.isPassable() && at.getRelative(0, 1, 0).isPassable())) at = at.getRelative(0, 1, 0); p.teleport(at.getLocation().add(0.5, 0, 0.5)); }));
     }
@@ -99,7 +124,7 @@ final class Works {
         if (busy()) { plugin.say("I'm busy. Say \"sparky stop building\" first."); return; }
         String id = latest(s -> Set.of("done", "building").contains(s)); if (id == null) { plugin.say("There's nothing to undo."); return; }
         drop(); undoAsked = id; undoAt = System.currentTimeMillis(); var s = load(id).getIntegerList("spot");
-        plugin.say("That puts the land at " + s.get(0) + " " + s.get(2) + " back exactly as it was. Anything anyone added there since will be lost. Say \"sparky yes\" to do it.");
+        plugin.say("That takes away the " + title(id).toLowerCase(Locale.ROOT) + " and puts the land at " + s.get(0) + " " + s.get(2) + " back exactly as it was. Anything anyone added there since will be lost. Say \"sparky yes\" to do it.");
     }
     private void startUndo(String id) {
         if (busy()) { plugin.say("I'm busy right now."); return; }

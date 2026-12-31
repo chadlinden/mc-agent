@@ -29,8 +29,10 @@ final class Plan {
         for (JsonElement e : h.getAsJsonArray("creatures")) { JsonObject c = e.getAsJsonObject(); creatures.add(new Creature(c.get("type").getAsString(), c.get("x").getAsDouble(), c.get("y").getAsDouble(), c.get("z").getAsDouble())); }
         for (JsonElement e : h.getAsJsonArray("phases")) { JsonObject p = e.getAsJsonObject(); phases.add(new Phase(p.get("name").getAsString(), p.get("count").getAsInt())); }
         JsonArray names = h.getAsJsonArray("palette"); palette = new BlockData[names.size()];
-        for (int i = 0; i < palette.length; i++) palette[i] = Bukkit.createBlockData(names.get(i).getAsString());
+        for (int i = 0; i < palette.length; i++) palette[i] = block(names.get(i).getAsString());
     }
+    /** A designer can get a detail wrong, such as a state a block doesn't have. Then it's placed plain. */
+    private static BlockData block(String s) { try { return Bukkit.createBlockData(s); } catch (IllegalArgumentException e) { return Bukkit.createBlockData(s.replaceAll("\\[.*", "")); } }
     int x(int i) { return cells.getInt(i * 12); }
     int z(int i) { return cells.getInt(i * 12 + 4); }
     int y(int i) { return cells.getShort(i * 12 + 8); }

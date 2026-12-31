@@ -49,6 +49,17 @@ const scripts = {
     bot.chat('/gamemode creative'); bot.chat('/gamerule doMobSpawning false'); const [x, z] = [process.argv[4], process.argv[5]]; const plan = () => say(`sparky establish a mining town at ${x} ${z}`, /sparky yes|Try|wrong/, 300)
     await plan(); await say('sparky yes', /starting to dig|problem/, 600); await wait(15000); await say("sparky how's the mine", /Found so far/); await say('sparky undo', /sparky yes|nothing/); await say('sparky yes', /back how it was|problem/, 200); await plan(); await say('sparky no', /never mind/)
   },
+  async garden() {
+    bot.chat('/gamemode creative'); bot.chat('/gamerule doMobSpawning false'); await wait(500); let r = await say('sparky make a zen garden', /sparky yes|Try|wrong/, 300)
+    for (const [x, z] of [[-504, 85], [400, 0], [0, 400], [-400, 0], [0, -400], [700, 700], [-700, 700], [900, 0]]) { if (/sparky yes/.test(r)) break; r = await say(`sparky make a zen garden at ${x} ${z}`, /sparky yes|Try|wrong/, 300) }
+    if (!/sparky yes/.test(r)) return; await say('sparky yes', /All done|problem/, 600); await wait(2000); await say('sparky check it', /Every block|Fixed|problem/, 200); bot.chat('/say visiting'); await say('sparky take me to the garden'); await wait(5000); log('at ' + bot.entity.position.floored())
+    await say('okay sparky, now give me an azumaya here', /sparky yes|can't fit|wrong/, 200); await say('sparky yes', /All done|problem|Yes to what/, 200)
+    await say('all right spark, now give me an office building', /sparky yes|can't fit|wrong/, 200); await say('sparky yes', /All done|problem|Yes to what/, 200)
+    await say('sparky build me a lighthouse here', /sparky yes|can't fit|couldn't|wrong/, 700); await say('sparky yes', /All done|problem|Yes to what/, 200); await say('sparky check it', /Every block|Fixed|problem/, 100)
+    await say('sparky what have you built', /./); await wait(1500); await say('sparky take me to the office'); await wait(3000); log('at ' + bot.entity.position.floored()); await say('sparky what can you do', /take me there/)
+    await say('sparky undo', /sparky yes/); await say('sparky yes', /back how it was|problem/, 100)
+  },
+  async known() { bot.chat('/gamemode creative'); bot.chat('/tp @s 0 120 0'); await wait(6000); await say('spark now build me a lighthouse at -441 103', /sparky yes|can't fit|wrong|never built/, 100); await say('sparky yes', /All done|problem|Yes to what/, 100); await say('sparky undo', /sparky yes|nothing/); await say('sparky yes', /back how it was|problem/, 100) },
   async undo() { await say('sparky undo', /yes|nothing/); await say('sparky yes', /back how it was|problem/, 300); await wait(1500) },
   async again() { await say('sparky fortify this village', /yes|don't see|wrong|too big/, 200); await say('sparky no', /never mind/) },
   async fort() {

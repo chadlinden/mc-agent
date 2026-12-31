@@ -1,5 +1,5 @@
 import type { Order, Phase } from '../../bedrock/src/fort.ts'
-import { groundAt } from '../../bedrock/src/village.ts'
+import { flatGround } from './ground.ts'
 import type { Volume } from './volume.ts'
 
 type P = { x: number; y: number; z: number }
@@ -13,23 +13,8 @@ const NAMES = ['north', 'east', 'south', 'west']
 const AWAY = 3
 
 /** A walled mining town, with a railway sloping down to two levels of branching tunnels. */
-export function planMine(map: Volume, near: P): MinePlan | string {
-  // ---- where: the flattest empty ground close by
-  let best: { x: number; z: number; y: number; high: number; low: number; cost: number } | null = null; let blocked = false
-  for (let dx = -24; dx <= 24; dx += 8) for (let dz = -24; dz <= 24; dz += 8) {
-    const [cx, cz] = [near.x + dx, near.z + dz]; const hs: number[] = []; let wet = 0; let bad = false
-    for (let x = cx - HALF - AWAY; x <= cx + HALF + AWAY && !bad; x += 3) for (let z = cz - HALF - AWAY; z <= cz + HALF + AWAY; z += 3) { const g = groundAt(map as never, x, z, near.y); if (g === null) { bad = true; break } hs.push(g); if (map.isWater(x, g + 1, z)) wet++ }
-    if (bad) continue
-    hs.sort((a, b) => a - b); const y = hs[hs.length >> 1]!; const [low, high] = [hs[0]!, hs.at(-1)!]
-    const cost = hs.reduce((s, h) => s + Math.abs(h - y), 0) / hs.length + (high - low) * 0.15 + wet / hs.length * 25 + Math.hypot(dx, dz) * 0.03
-    if (best && cost >= best.cost) continue
-    let built = false
-    for (let x = cx - HALF - AWAY; x <= cx + HALF + AWAY && !built; x++) for (let z = cz - HALF - AWAY; z <= cz + HALF + AWAY && !built; z++) for (let h = low - 4; h <= Math.min(high + 30, map.min[1]! + map.size[1]! - 1); h++) if (!map.isNatural(x, h, z)) { built = true; break }
-    if (built) { blocked = true; continue }
-    best = { x: cx, z: cz, y, high, low, cost }
-  }
-  if (!best) return blocked ? "Someone has already built around there, and I don't want to flatten it. Try an emptier spot." : "I can't make out the ground there. Try another spot."
-  if (best.cost > 7) return "It's too hilly or too wet there for a town. Try somewhere flatter."
+export function planMine(map: Volume, near: P, _look?: number): MinePlan | string {
+  const best = flatGround(map, near, HALF + AWAY, 'town'); if (typeof best === 'string') return best
   if (best.y > 95) return "That's too high up for the railway to reach the diamonds. Try somewhere lower."
   const Y = best.y; const MOUTH = -6; const REST = 7 // each level's landing is this long
 
@@ -43,7 +28,7 @@ export function planMine(map: Volume, near: P): MinePlan | string {
   const spin = (k: number, u: number, w: number): [number, number] => k === 0 ? [u, w] : k === 1 ? [-w, u] : k === 2 ? [-u, -w] : [w, -u]
   let turn = 0; let fewest = Infinity
   for (let k = 0; k < 4; k++) {
-    let hits = 0; const look = (u: number, h: number, w: number) => { const [a, b] = spin(k, u, w); const [x, z] = [best!.x + a, best!.z + b]; if (map.index(x, h, z) < 0) hits += 1000; else if (!map.isNatural(x, h, z)) hits++ }
+    let hits = 0; const look = (u: number, h: number, w: number) => { const [a, b] = spin(k, u, w); const [x, z] = [best.x + a, best.z + b]; if (map.index(x, h, z) < 0) hits += 1000; else if (!map.isNatural(x, h, z)) hits++ }
     for (const c of line) for (let u = -2; u <= 2; u++) for (let h = c.y - 1; h <= c.y + 6; h++) look(u, h, c.v)
     LEVELS.forEach((f, i) => { for (let u = -ARM; u <= ARM; u++) for (let w = -BRANCH; w <= BRANCH; w += 2) look(u, f + 1, landings[i]! + w) })
     if (hits < fewest) { fewest = hits; turn = k }
@@ -51,7 +36,7 @@ export function planMine(map: Volume, near: P): MinePlan | string {
   if (fewest >= 1000) return "I can't see far enough underground there. Try another spot."
 
   // ---- drawing, in town coordinates
-  const at = (u: number, w: number): [number, number] => { const [a, b] = spin(turn, u, w); return [best!.x + a, best!.z + b] }
+  const at = (u: number, w: number): [number, number] => { const [a, b] = spin(turn, u, w); return [best.x + a, best.z + b] }
   const way = (d: string) => NAMES[(NAMES.indexOf(d) + turn) % 4]!
   const phases: Phase[] = []; let out: Order[] = []
   const phase = (name: string) => { out = []; phases.push({ name, orders: out }) }

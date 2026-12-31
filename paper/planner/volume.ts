@@ -4,7 +4,7 @@ import { toBedrock, toJava, isNatural, isWaterState } from './translate.ts'
 const UNKNOWN = 0xffff
 const SIDES = [['north', 0, -1], ['east', 1, 0], ['south', 0, 1], ['west', -1, 0]] as const
 const CONNECTS = /(_pane|_bars|_fence|_wall)$/
-const NOT_SOLID = /^(air|water|lava|torch|ladder|\w*lantern|\w+_carpet|\w*_door|\w*_slab|\w*_stairs|\w*_leaves|\w*_sapling|snow|short_grass|tall_grass|fern|\w*_fence_gate|\w*_button|\w*_pressure_plate|\w*_trapdoor|dirt_path|farmland|bell|\w*_bed|chest|vine|dandelion|poppy|\w*chain|\w*_sign|rail|\w*_rail|lectern|cactus|bamboo|sugar_cane|pumpkin|melon)$/
+const NOT_SOLID = /^(air|water|lava|torch|ladder|\w*lantern|\w+_carpet|\w*_door|\w*_slab|\w*_stairs|\w*_leaves|\w*_sapling|snow|short_grass|tall_grass|fern|\w*_fence_gate|\w*_button|\w*_pressure_plate|\w*_trapdoor|dirt_path|farmland|bell|\w*_bed|chest|vine|dandelion|poppy|\w*chain|\w*_sign|rail|\w*_rail|lectern|cactus|bamboo|sugar_cane|pumpkin|melon|pink_petals|lily_pad|\w*azalea\w*|firefly_bush|potted_\w+|lightning_rod|flower_pot)$/
 
 /** A box of the world, read from the server, that planners can look at and draw on. */
 export class Volume {

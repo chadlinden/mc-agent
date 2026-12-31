@@ -6,6 +6,10 @@ Say his name in chat, or use `/sparky`: "sparky what can you do", "sparky follow
 
 "sparky establish a mining town" (or "... at 100 -200") builds a walled town with a railway down to two levels of tunnels. A crew then digs those tunnels, and a cart takes the ore up to the storehouse. Ask "sparky how's the mine", "stop mining" or "start mining". `mine-ticks-per-block` in `plugins/Sparky/config.yml` sets the pace. The mine only runs while someone is on the server.
 
+"sparky make a zen garden", then "now add an azumaya", or "give me an office building". Pieces like these go on the nearest clear ground and face you. Add "at 100 -200" to choose a place.
+
+Ask for anything else ("build me a water tower") and he works out a new design. `planner/invent.ts` asks Claude Code (`claude -p`, signed in on this computer, no tools) to write a short drawing program. The program runs in `planner/sandbox.mjs` with no files, network or other programs, is checked, and is kept in `plugins/Sparky/designs`, so next time it's instant. "A different water tower" makes a new one. `design-model` and `claude` in `config.yml` set the model and the program.
+
 Only operators can ask him to build (`sparky.build`). He asks before building, saves the land first, and never puts a city where something has been built.
 
 - `planner/` turns the plans in `../bedrock/src` into Java blocks. The server runs it with Node 24 or newer.

@@ -19,19 +19,20 @@ public final class Sparky extends JavaPlugin implements Listener {
     private Body body; private Works works;
 
     @Override public void onEnable() {
-        getConfig().addDefault("node", "node"); getConfig().addDefault("mine-ticks-per-block", 30); getConfig().options().copyDefaults(true); saveConfig(); saveResource("planner.mjs", true);
+        getConfig().addDefault("node", "node"); getConfig().addDefault("claude", "claude"); getConfig().addDefault("design-model", "opus"); getConfig().addDefault("mine-ticks-per-block", 30); getConfig().options().copyDefaults(true); saveConfig(); for (String f : List.of("planner.mjs", "invent.mjs", "sandbox.mjs")) saveResource(f, true);
         body = new Body(this);
         try { works = new Works(this); } catch (IOException e) { throw new IllegalStateException(e); }
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, body::think, 20, 5); getServer().getScheduler().runTaskTimer(this, works::tick, 20, 1); getServer().getScheduler().runTaskTimer(this, works::work, 60, 1); getServer().getScheduler().runTaskLater(this, () -> { works.finishUndo(); works.openMines(); }, 40);
     }
     @Override public void onDisable() { if (works != null) works.shutdown(); if (body != null) body.remove(); }
-    Path planner() { return getDataFolder().toPath().resolve("planner.mjs").toAbsolutePath(); }
+    Path file(String name) { return getDataFolder().toPath().resolve(name).toAbsolutePath(); }
+    Path planner() { return file("planner.mjs"); }
     void sync(Runnable r) { if (isEnabled()) getServer().getScheduler().runTask(this, r); }
     void say(String text) { getServer().broadcast(Component.text("<Sparky> ", NamedTextColor.GOLD).append(Component.text(text, NamedTextColor.WHITE))); }
 
     @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR) public void onChat(AsyncChatEvent e) {
-        String text = PlainTextComponentSerializer.plainText().serialize(e.message()); if (text.toLowerCase(Locale.ROOT).matches(".*\\bsparky\\b.*")) sync(() -> hear(e.getPlayer(), text));
+        String text = PlainTextComponentSerializer.plainText().serialize(e.message()); if (text.toLowerCase(Locale.ROOT).matches(".*\\bspark(y|ey|ie)?\\b.*")) sync(() -> hear(e.getPlayer(), text));
     }
     @Override public boolean onCommand(CommandSender s, Command c, String label, String[] args) {
         String text = args.length == 0 ? "help" : String.join(" ", args);
@@ -43,20 +44,24 @@ public final class Sparky extends JavaPlugin implements Listener {
 
     private void hear(Player p, String text) {
         var k = Orders.parse(text);
-        boolean builds = switch (k) { case FORTIFY, MINE, MINE_STOP, MINE_START, VENICE, YES, NO, STOP, RESUME, UNDO, REPAIR, VISIT -> true; default -> false; };
+        boolean builds = switch (k) { case FORTIFY, MINE, MINE_STOP, MINE_START, VENICE, GARDEN, AZUMAYA, OFFICE, CREATE, YES, NO, STOP, RESUME, UNDO, REPAIR, VISIT -> true; default -> false; };
         if (builds && !p.hasPermission("sparky.build")) { say("Sorry " + p.getName() + ", only a grown-up can ask me to do that one."); return; }
         switch (k) {
-            case HELP -> { say("Say my name and then:"); say("follow me, stay, fight, don't fight"); say("fortify this village, make a city like Venice"); say("establish a mining town (or: at 100 -200), how's the mine, stop mining, start mining"); say("stop building, keep going, check it, undo"); say("what have you built, take me there"); }
+            case HELP -> { say("Say my name and then:"); say("follow me, stay, fight, don't fight"); say("fortify this village, make a city like Venice"); say("establish a mining town (or: at 100 -200), how's the mine, stop mining, start mining"); say("stop building, keep going, check it, undo"); say("make a zen garden, now add an azumaya, give me an office building. Or name anything else and I'll work out how"); if (!works.designs().isEmpty()) say("I've taught myself: " + String.join(", ", works.designs())); say("what have you built, take me there"); }
             case FOLLOW -> { body.call(p); say("Right behind you, " + p.getName() + "!"); }
             case STAY -> { body.following = false; say("Okay, I'll wait here."); }
             case FIGHT -> { body.fighting = true; if (!body.here()) body.call(p); say("I've got your back!"); }
             case PEACE -> { body.fighting = false; say("Okay, I won't fight."); }
-            case FORTIFY -> works.plan("fort", p);
-            case MINE -> { int[] at = Orders.place(text); if (at == null) works.plan("mine", p); else { var w = p.getWorld(); w.getChunkAtAsync(at[0] >> 4, at[1] >> 4).thenAccept(c -> sync(() -> works.plan("mine", p, w.getHighestBlockAt(at[0], at[1], org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES).getLocation()))); } }
+            case FORTIFY -> works.plan("fort", p, p.getLocation());
+            case MINE -> spot(p, text, at -> works.plan("mine", p, at));
+            case GARDEN -> spot(p, text, at -> works.plan("garden", p, at));
+            case AZUMAYA -> spot(p, text, at -> works.plan("azumaya", p, at));
+            case OFFICE -> spot(p, text, at -> works.plan("office", p, at));
+            case CREATE -> spot(p, text, at -> works.create(Orders.thing(text), p, at));
             case MINE_REPORT -> works.askMine();
             case MINE_STOP -> works.pauseMine(true);
             case MINE_START -> works.pauseMine(false);
-            case VENICE -> works.plan("venice", p);
+            case VENICE -> works.plan("venice", p, p.getLocation());
             case OTHER_CITY -> say("Venice is the only city I know how to build so far.");
             case YES -> works.accept();
             case NO -> { works.drop(); say("Okay, never mind."); }
@@ -68,6 +73,12 @@ public final class Sparky extends JavaPlugin implements Listener {
             case VISIT -> works.visit(p, text);
             case UNKNOWN -> say("I don't know that one. Say \"sparky what can you do\" and I'll tell you.");
         }
+    }
+
+    /** Where the player means: the coordinates they gave, or else where they stand. */
+    private void spot(Player p, String text, java.util.function.Consumer<org.bukkit.Location> go) {
+        int[] at = Orders.place(text); if (at == null) { go.accept(p.getLocation()); return; } var w = p.getWorld();
+        w.getChunkAtAsync(at[0] >> 4, at[1] >> 4).thenAccept(c -> sync(() -> go.accept(w.getHighestBlockAt(at[0], at[1], org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES).getLocation())));
     }
 
     @EventHandler public void onQuit(PlayerQuitEvent e) { if (body.leader == e.getPlayer()) { body.leader = null; body.remove(); } }
