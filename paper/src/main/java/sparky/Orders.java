@@ -4,11 +4,15 @@ import java.util.Locale;
 
 /** Turns what a player says into something Sparky can do. */
 final class Orders {
-    enum Kind { HELP, FOLLOW, STAY, FIGHT, PEACE, FORTIFY, VENICE, OTHER_CITY, YES, NO, STOP, RESUME, UNDO, REPAIR, LIST, VISIT, UNKNOWN }
+    enum Kind { HELP, FOLLOW, STAY, FIGHT, PEACE, FORTIFY, MINE, MINE_REPORT, MINE_STOP, MINE_START, VENICE, OTHER_CITY, YES, NO, STOP, RESUME, UNDO, REPAIR, LIST, VISIT, UNKNOWN }
 
     static Kind parse(String said) {
         String t = said.toLowerCase(Locale.ROOT).replaceAll("[’']", "").replaceAll("[^a-z ]", " ").replaceAll("\\b(hey|hi|please|sparky|can you|could you|now|ok|okay)\\b", " ").replaceAll("\\s+", " ").trim();
         if (said.toLowerCase(Locale.ROOT).matches(".*what (can|do|could) you do.*") || t.matches("(help|commands|list commands|what)")) return Kind.HELP;
+        if (t.matches("(stop|pause|quit) (the )?(mine|mining|digging)")) return Kind.MINE_STOP;
+        if (t.matches("(start|resume|keep|restart|open) (the )?(mine|mining|digging)")) return Kind.MINE_START;
+        if (t.matches("(hows|how is|whats in|check on|check) (the |our |my )?(mine|mining|crew)( going| doing)?|what (did|has|have) (the |our )?(mine|crew|they) (find|found)")) return Kind.MINE_REPORT;
+        if (t.matches(".*\\b(establish|found|set up|settle|build|make|start|create)\\b.*\\b(mine|mining|mineshaft)\\b.*")) return Kind.MINE;
         if (t.matches("(yes|yeah|yep|do it|go ahead|go for it|build it|start)")) return Kind.YES;
         if (t.matches("(no|nope|never ?mind|cancel|forget it|dont)")) return Kind.NO;
         if (t.matches("(stop|pause|quit) (building|the build|work|working)")) return Kind.STOP;
@@ -25,6 +29,11 @@ final class Orders {
         if (t.matches("(stay|stop|wait)( here| there| put)?|stop following( me)?")) return Kind.STAY;
         if (t.matches("(fight|attack|defend|protect)( me| us| them| it)?|help me")) return Kind.FIGHT;
         return Kind.UNKNOWN;
+    }
+    /** Reads "at 100 -200" or "at 100 70 -200" as x and z. */
+    static int[] place(String said) {
+        var m = java.util.regex.Pattern.compile("(-?\\d{1,7})[ ,]+(-?\\d{1,7})(?:[ ,]+(-?\\d{1,7}))?").matcher(said); if (!m.find()) return null;
+        return new int[] {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(3) == null ? m.group(2) : m.group(3))};
     }
     private Orders() { }
 }

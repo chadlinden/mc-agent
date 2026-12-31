@@ -13,7 +13,7 @@ level-seed=1234
 view-distance=4
 simulation-distance=4
 max-tick-time=-1
-pause-when-empty-seconds=-1
+pause-when-empty-seconds=60
 enable-rcon=false
 allow-flight=true
 P

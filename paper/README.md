@@ -4,6 +4,8 @@ A plugin for Paper 1.21.10. Sparky is a small iron golem who follows you, fights
 
 Say his name in chat, or use `/sparky`: "sparky what can you do", "sparky follow me", "sparky fortify this village", "sparky make a city like Venice", "sparky undo".
 
+"sparky establish a mining town" (or "... at 100 -200") builds a walled town with a railway down to two levels of tunnels. A crew then digs those tunnels, and a cart takes the ore up to the storehouse. Ask "sparky how's the mine", "stop mining" or "start mining". `mine-ticks-per-block` in `plugins/Sparky/config.yml` sets the pace. The mine only runs while someone is on the server.
+
 Only operators can ask him to build (`sparky.build`). He asks before building, saves the land first, and never puts a city where something has been built.
 
 - `planner/` turns the plans in `../bedrock/src` into Java blocks. The server runs it with Node 24 or newer.

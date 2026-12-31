@@ -31,6 +31,9 @@ export class Volume {
   isWater(x: number, y: number, z: number) { return this.wet[this.was(x, y, z)] ?? false }
   isNatural(x: number, y: number, z: number) { return this.wild[this.was(x, y, z)] ?? true }
 
+  /** Solid ground that stays put: not air, liquid, sand or plants. */
+  isFirm(x: number, y: number, z: number) { const n = this.name(x, y, z); return this.isNatural(x, y, z) && /(stone|granite|diorite|andesite|tuff|calcite|deepslate|dirt|clay|basalt|_ore|_block|obsidian|bedrock|terracotta|unknown)$/.test(n) && !/slab|stairs|dripstone$|pointed/.test(n) }
+
   private id(state: string) { let i = this.ids.get(state); if (i === undefined) { i = this.palette.push(state) - 1; this.ids.set(state, i) } return i }
   private put(x: number, y: number, z: number, id: number, phase: number) {
     const i = this.index(x, y, z); if (i < 0) throw new Error(`the plan reaches outside the mapped area at ${x} ${y} ${z}`)
