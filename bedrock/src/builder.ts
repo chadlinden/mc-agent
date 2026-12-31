@@ -8,7 +8,8 @@ export interface Hands {
   log: (text: string) => void
 }
 
-const PACE = 2 // ticks between commands
+const PACE = 2     // ticks between commands
+const MOST_PENDING = 60
 const FINE = /noChange|fill\.failed|setblock\.noChange|commands\.setblock\.failed/ // already as we want it
 
 /** Works through a building plan one command at a time, standing near each piece so the game has it loaded. */
@@ -25,8 +26,10 @@ export class Builder {
   private problems: string[] = []
   private hands: Hands
   private total: number
+  private pace: number
 
-  constructor(phases: Phase[], strictPhases: number, hands: Hands) {
+  constructor(phases: Phase[], strictPhases: number, hands: Hands, pace = PACE) {
+    this.pace = pace
     this.hands = hands
     this.todo = phases.flatMap((p, i) => p.orders.map(order => ({ order, phase: p.name, strict: i < strictPhases, tries: 0 })))
     this.total = this.todo.length
@@ -42,10 +45,11 @@ export class Builder {
       this.hands.log(`Built: ${this.done} commands, ${this.problems.length} that didn't work${this.problems.length ? ': ' + this.problems.slice(0, 8).join(' | ') : ''}`)
       return
     }
+    if (this.pending >= MOST_PENDING) return
     if ((next.strict || next.phase !== this.phase) && this.pending > 0) return // finish one stage before starting the next
     if (next.phase !== this.phase) { this.phase = next.phase; this.hands.tell(next.phase); this.hands.log(`${next.phase} (${this.done}/${this.total})`) }
     if (!this.spot || flat(this.spot, next.order.at) > 12) { this.spot = next.order.at; this.hands.goTo(this.spot); this.waiting = next.strict ? 40 : 8; return }
-    this.todo.shift(); this.pending++; this.waiting = PACE - 1
+    this.todo.shift(); this.pending++; this.waiting = this.pace - 1
     this.hands.run(next.order.text, (ok, message) => {
       this.pending--
       // With feedback off, "nothing to change" comes back blank.

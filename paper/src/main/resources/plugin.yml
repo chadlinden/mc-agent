@@ -1,0 +1,9 @@
+name: Sparky
+version: 1.0.0
+main: sparky.Sparky
+api-version: '1.21'
+description: A sidekick who follows you, fights monsters and builds
+commands:
+  sparky: { description: Talk to Sparky, usage: /sparky what can you do }
+permissions:
+  sparky.build: { description: Can ask Sparky to build and undo, default: op }

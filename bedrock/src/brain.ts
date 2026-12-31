@@ -5,13 +5,31 @@ export interface Reply { say: string; action: Action }
 
 const pick = (lines: string[]) => lines[Math.floor(Math.random() * lines.length)]!
 
+/** Everything it can be told, as shown when someone asks. Add new orders here too. */
+export const COMMANDS: [string, string][] = [
+  ['follow me', 'I walk with you, and teleport if I get lost'],
+  ['stay', 'I wait where I am'],
+  ['fight', 'I fight monsters near us'],
+  ["don't fight", 'I leave monsters alone'],
+  ['fortify', 'I build a wall, towers and lights round the village we are in'],
+  ['build venice', 'I find a good spot and build a city there'],
+  ['build venice here', 'Same, but right where we are'],
+  ['resume', 'I carry on with a build that got interrupted'],
+  ['unfortify', 'I put the land back where I built, if we are near it'],
+]
+
+export function isHelp(message: string, botName: string) {
+  const text = message.toLowerCase().replaceAll(botName.toLowerCase(), '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim()
+  return /^(help|commands|list( your)? commands|(so |hey |hi )?what (can|do) you do|what are your commands|what can i (say|tell you))( please)?$/.test(text)
+}
+
 /** Orders that must work instantly, with or without AI. */
 export function parseOrder(message: string, botName: string): Reply | null {
   const text = message.toLowerCase().replaceAll(botName.toLowerCase(), '').replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim()
   if (/^(please )?(follow( me)?|come( here| on| with me)?|let's go|lets go)( please)?$/.test(text)) return { say: pick(['Right behind you!', 'On my way!', 'Lead the way!']), action: 'follow' }
   if (/^(please )?(stay|stop|wait|stay here|wait here|stop following( me)?)( please)?$/.test(text)) return { say: pick(["Okay, I'll wait here.", 'Staying put!']), action: 'stay' }
   if (/^(don't|dont|stop) (fight|fighting|attack|attacking)$/.test(text)) return { say: "Okay, I won't fight.", action: 'peaceful' }
-  if (/^(fight|attack|defend( me| us)?|protect( me| us)?|help)$/.test(text)) return { say: "I've got your back!", action: 'defend' }
+  if (/^(fight|attack|defend( me| us)?|protect( me| us)?|help me)$/.test(text)) return { say: "I've got your back!", action: 'defend' }
   return null
 }
 

@@ -1,0 +1,49 @@
+// A pretend player for the throwaway server started by live.sh. Usage: node live.mjs <folder holding mineflayer> <script name>
+import { createRequire } from 'node:module'
+import { appendFileSync } from 'node:fs'
+const mineflayer = createRequire(process.argv[2] + '/')('mineflayer')
+const bot = mineflayer.createBot({ host: '127.0.0.1', port: 25599, username: 'Tester', auth: 'offline', version: '1.21.9' })
+const log = t => { console.log(new Date().toISOString().slice(11, 19), t) }
+const wait = ms => new Promise(r => setTimeout(r, ms))
+let heard = []
+bot.on('messagestr', m => { if (m.includes('<Sparky>') || /Teleported|has the following/.test(m)) { heard.push(m); log(m) } })
+bot.on('error', e => log('ERROR ' + e.message)); bot.on('kicked', r => { log('KICKED ' + JSON.stringify(r)); process.exit(1) })
+const hear = async (re, secs) => { for (let i = 0; i < secs * 4; i++) { const m = heard.find(h => re.test(h)); if (m) return m; await wait(250) } throw new Error(`never heard ${re}`) }
+const say = async (t, re, secs = 20) => { heard = []; log('> ' + t); bot.chat(t); return re ? hear(re, secs) : null }
+const golem = () => Object.values(bot.entities).filter(e => e.name === 'iron_golem').sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0]
+const scripts = {
+  async body() {
+    await say('sparky what can you do', /take me there/)
+    await say('sparky follow me', /Right behind/); await wait(2500); const g = golem(); log(`sparky is ${g ? g.position.distanceTo(bot.entity.position).toFixed(1) : 'MISSING'} away`)
+    const far = () => golem()?.position.distanceTo(bot.entity.position).toFixed(1)
+    bot.chat('/fill 1000 199 1000 1060 199 1060 stone'); bot.chat('/tp @s 1005 200 1005'); await wait(1500); bot.chat('/fill 1000 199 1000 1060 199 1060 stone'); bot.chat('/tp @s 1005 200 1005'); await wait(5000); log(`after a long jump: ${far()}`)
+    bot.chat('/tp @s 1020 200 1005'); await wait(5000); log(`after I moved 15: ${far()}`)
+    bot.chat('/time set midnight'); bot.chat('/effect give @s resistance 600 5'); bot.chat('/summon zombie 1026 200 1008 {Tags:["t"],PersistenceRequired:1b}'); bot.chat('/summon creeper 1030 200 1015 {NoAI:1b,PersistenceRequired:1b}'); await wait(800); const there = () => Object.values(bot.entities).filter(e => ['zombie', 'creeper'].includes(e.name)).map(e => e.name).join(); log('monsters: ' + there()); await wait(9000); log('monsters left: ' + there())
+    await say('sparky stay', /wait here/); await wait(500); const s = golem().position.clone(); bot.chat('/tp @s ~8 ~ ~'); await wait(3000); log(`moved while told to stay: ${golem()?.position.distanceTo(s).toFixed(1)}`)
+    await say('sparky build me a rocket', /./)
+  },
+  async fight() {
+    const ask = async sel => { heard = []; bot.chat(`/execute store result score n t if entity ${sel}`); bot.chat('/scoreboard players get n t'); await wait(700) ; return lastGet }
+    let lastGet = '?'; bot.on('messagestr', m => { const g = m.match(/n has (\d+) \[t\]/); if (g) lastGet = g[1] })
+    for (const c of ['/gamerule doMobSpawning false', '/scoreboard objectives add t dummy', '/time set midnight', '/difficulty easy', '/tp @s 1020 200 1005', '/kill @e[type=!player]']) { bot.chat(c); await wait(400) }
+    await say('sparky follow me', /Right behind/); await wait(1500)
+    bot.chat('/summon zombie 1027 200 1008 {Tags:["z"],PersistenceRequired:1b}'); bot.chat('/summon creeper 1029 200 1012 {Tags:["c"],NoAI:1b,PersistenceRequired:1b}'); bot.chat('/summon cow 1022 200 1004 {Tags:["w"]}'); await wait(600)
+    log(`before: zombie ${await ask('@e[tag=z]')}, creeper ${await ask('@e[tag=c]')}, cow ${await ask('@e[tag=w]')}`); await wait(8000)
+    log(`after: zombie ${await ask('@e[tag=z]')}, creeper ${await ask('@e[tag=c]')}, cow ${await ask('@e[tag=w]')}`)
+    await say("sparky don't fight", /won't fight/); bot.chat('/summon zombie 1024 200 1008 {Tags:["y"],NoAI:1b,PersistenceRequired:1b}'); await wait(5000); log(`told not to fight, zombie ${await ask('@e[tag=y]')}`); await say('sparky fight', /your back/); await wait(6000); log(`told to fight, zombie ${await ask('@e[tag=y]')}`)
+  },
+  async venice() {
+    await say('make a city like venice sparky', /yes|couldn't|wrong/, 400)
+    await say('sparky yes', /All done|problem|busy/, 900); await say('sparky check it', /Every block|Fixed|problem/, 300)
+    await say('sparky what have you built', /Venice/); await say('sparky take me there'); await wait(3000); log('now at ' + bot.entity.position.floored())
+  },
+  async undo() { await say('sparky undo', /yes|nothing/); await say('sparky yes', /back how it was|problem/, 300); await wait(1500) },
+  async again() { await say('sparky fortify this village', /yes|don't see|wrong|too big/, 200); await say('sparky no', /never mind/) },
+  async fort() {
+    bot.chat('/locate structure minecraft:village_plains'); const m = await new Promise(r => bot.on('messagestr', t => /nearest/.test(t) && r(t))); const [x, z] = m.match(/\[(-?\d+), ~, (-?\d+)\]/).slice(1); log('village at ' + x + ' ' + z)
+    bot.chat(`/tp @s ${x} 120 ${z}`); bot.chat('/gamemode creative'); await wait(6000); bot.chat(`/execute positioned ${x} 0 ${z} positioned over motion_blocking run tp @s ~ ~ ~`); await wait(3000)
+    const r = await say('sparky fortify this village', /yes|don't see|wrong|too big/, 200); if (!/yes/.test(r)) return
+    await say('sparky yes', /All done|problem/, 600); await say('sparky check it', /Every block|Fixed|problem/, 200)
+  },
+}
+bot.once('spawn', async () => { try { await wait(1500); await scripts[process.argv[3]](); log('SCRIPT DONE') } catch (e) { log('FAILED ' + e.message) } bot.quit(); setTimeout(() => process.exit(), 500) })

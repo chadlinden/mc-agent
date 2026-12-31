@@ -3,10 +3,13 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { BlockMap, BlockTypes } from './blocks.ts'
 import { Body, type Move } from './body.ts'
-import { Brain, parseOrder, tidy, type Action } from './brain.ts'
+import { Brain, COMMANDS, isHelp, parseOrder, tidy, type Action } from './brain.ts'
 import type { Config } from './config.ts'
 import { Builder } from './builder.ts'
 import { planFort, type Phase } from './fort.ts'
+import { findPlace, scoutStops, type Place } from './site.ts'
+import { planVenice, SIZE, type Site } from './venice.ts'
+import { compare, expected } from './check.ts'
 import { inspect, type Box } from './inspect.ts'
 import { findVillage, sketch, type Village } from './village.ts'
 import { Navigator } from './navigator.ts'
@@ -98,13 +101,15 @@ export class Sidekick {
 
   /** Orders can also come from this computer: write a line to bedrock/.orders. */
   private readOrders() {
+    if (this.tick < 100n || this.builder || this.scouting || this.surveying || this.checking || this.inspecting) return // one job at a time; the rest wait in the file
     const file = note('.orders')
     let text: string
     try { text = readFileSync(file, 'utf8'); rmSync(file) } catch { return }
-    for (const line of text.split('\n').map(l => l.trim()).filter(Boolean)) {
-      this.log(`Order: ${line}`)
-      this.bigJob(line)
-    }
+    const [line, ...rest] = text.split('\n').map(l => l.trim()).filter(Boolean)
+    if (rest.length) writeFileSync(file, rest.join('\n'))
+    if (!line) return
+    this.log(`Order: ${line}`)
+    this.bigJob(line)
   }
 
   private surveying: 'look' | 'fortify' | null = null
@@ -115,7 +120,7 @@ export class Sidekick {
   /** Orders that take minutes. True if the text was one. */
   private bigJob(text: string): boolean {
     const t = text.toLowerCase()
-    if (this.builder || this.surveying) return /fortify|survey/.test(t)
+    if (this.builder || this.surveying || this.scouting) return /fortify|survey|venice/.test(t)
     if (/\b(unfortify|undo the fort)/.test(t)) {
       const undo = this.nearestUndo()
       if (undo) this.startBuilding([undo], 0)
@@ -124,6 +129,21 @@ export class Sidekick {
     }
     if (/\bresume\b|\bkeep building\b/.test(t)) {
       try { this.startBuilding(JSON.parse(readFileSync(note('.building.json'), 'utf8')), 0) } catch { this.announce('There is nothing to pick up') }
+      return true
+    }
+    const site = t.match(/^(check|repair) venice (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)$/)
+    if (site) { // from .orders only in practice: corner x, z, then y, low, high
+      const [x, z, y, low, high] = site.slice(2).map(Number) as [number, number, number, number, number]
+      this.checking = { place: { x, z, y, low, high }, ticks: 0, repair: site[1] === 'repair' }
+      this.goTo({ x: x + SIZE / 2, y: 82, z: z + SIZE / 2 })
+      this.command('builder', `/effect "${this.client.username}" slow_falling 600 0 true`)
+      return true
+    }
+    if (/\bvenice\b/.test(t)) {
+      this.scouting = { stops: scoutStops(this.body.pos), best: null, ticks: 0, seen: 0, here: /\bhere\b/.test(t) }
+      this.command('builder', `/effect "${this.client.username}" slow_falling 1200 0 true`)
+      this.command('builder', `/effect "${this.client.username}" resistance 1200 4 true`)
+      this.announce('Looking for a good place for a city')
       return true
     }
     if (/\bfortify\b/.test(t)) { this.surveying = 'fortify'; this.announce('Surveying the village'); return true }
@@ -162,6 +182,50 @@ export class Sidekick {
     this.inspecting = null; this.map.radius = 4
   }
 
+  private scouting: { stops: Vec[]; best: Place | null; ticks: number; seen: number; here: boolean } | null = null
+
+  /** Goes from place to place comparing land, then starts the city on the best of it. */
+  private scout() {
+    const job = this.scouting!; const spot = job.stops[0]!
+    this.map.radius = 7
+    if (job.ticks++ === 0) { this.goTo(spot); return }
+    if (job.ticks < 60 || (this.map.missing(this.body.pos) > 0 && job.ticks < 500)) return
+    const forts = this.builtHere()
+    const place = findPlace(this.map, this.body.pos, 104, SIZE, (x, z) => forts.some(f => Math.abs(f.x - x) < 90 && Math.abs(f.z - z) < 90))
+    this.log(`Looked at ${Math.round(spot.x)}, ${Math.round(spot.z)}: ${place ? `${place.x},${place.z} level ${place.y}, land ${place.low}..${place.high}, ${Math.round(place.wet * 100)}% water, cost ${place.cost.toFixed(2)}` : 'nothing big enough in view'}`)
+    if (place && (!job.best || place.cost < job.best.cost)) job.best = place
+    job.stops.shift(); job.ticks = 0; job.seen++
+    if (job.stops.length && !job.here && !(job.best && job.best.cost < 1.6)) return
+    this.scouting = null; this.map.radius = 4
+    if (!job.best || job.best.cost > 14) { this.announce("I couldn't find land flat enough for a city"); return }
+    const best = job.best; const city = planVenice(best, `venice_${best.x}_${best.z}`)
+    writeFileSync(note(`.fort-venice_${best.x}_${best.z}.json`), JSON.stringify(city.undo))
+    this.log(`City: north-west corner ${best.x},${best.y},${best.z}, square at ${Object.values(city.square).join(' ')}, ${city.count} commands`)
+    this.startBuilding(city.phases, 1, 1)
+  }
+
+  /** Middles of everything we've built, from the undo notes. */
+  private builtHere(): { x: number; z: number }[] {
+    const dir = path.dirname(note('.x'))
+    return readdirSync(dir).filter(f => /^\.fort-.*\.json$/.test(f)).map(f => {
+      const at = (JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as Phase).orders.map(o => o.at)
+      return { x: at.reduce((s, p) => s + p.x, 0) / at.length, z: at.reduce((s, p) => s + p.z, 0) / at.length }
+    })
+  }
+
+  private checking: { place: Site; ticks: number; repair: boolean } | null = null
+  private checkCity() {
+    const job = this.checking!
+    this.map.radius = 6
+    if (++job.ticks < 60 || (this.map.missing(this.body.pos) > 0 && job.ticks < 500)) return
+    this.checking = null; this.map.radius = 4
+    const city = planVenice(job.place, 'check')
+    const r = compare(this.map, expected(city.phases))
+    this.log(`Checked ${r.checked} blocks, ${r.unseen} out of view, ${r.wrong.length} wrong: ${JSON.stringify(Object.fromEntries(Object.entries(r.summary).sort((a, b) => b[1] - a[1]).slice(0, 25)))}`)
+    this.log(`For example: ${r.wrong.slice(0, 6).map(o => o.text).join(' | ')}`)
+    if (job.repair && r.wrong.length) this.startBuilding([{ name: 'touching up', orders: r.wrong }], 0, 1)
+  }
+
   private surveyTicks = 0
   private endSurvey() { this.surveying = null; this.secondLook = false; this.map.radius = 4 }
 
@@ -190,7 +254,7 @@ export class Sidekick {
     return best
   }
 
-  private startBuilding(phases: Phase[], strict: number) {
+  private startBuilding(phases: Phase[], strict: number, pace?: number) {
     const me = `"${this.client.username}"`
     // Builders get knocked about, and stand in midair a lot.
     this.command('builder', `/effect ${me} slow_falling 1200 0 true`)
@@ -200,10 +264,12 @@ export class Sidekick {
     this.builder = new Builder(phases, strict, {
       run: (text, done) => this.command('build', text, done), goTo: p => this.goTo(p), log: t => this.log(t),
       tell: t => this.announce(t[0]!.toUpperCase() + t.slice(1)),
-    })
+    }, pace)
   }
 
+  private lastHeard = 0n
   private build() {
+    if (this.commands.size && this.tick - this.lastHeard > 40n) return // nobody is answering: wait, don't pour commands into the void
     this.builder!.tick()
     if (this.tick % 100n === 0n) { writeFileSync(note('.building.json'), JSON.stringify(this.builder!.rest())); this.log(`Building: ${this.builder!.done} done${[...this.builder!.retries].map(([m, n]) => `, ${n}x ${m || 'blank'}`).join('')}, waiting on ${this.commands.size}`) }
     if (this.builder!.finished === 'no') return
@@ -264,6 +330,7 @@ export class Sidekick {
   }
 
   private onPacket(name: string, p: any) {
+    this.lastHeard = this.tick
     if (process.env.DEBUG) {
       this.seen.set(name, (this.seen.get(name) ?? 0) + 1)
       if (name === 'text') this.log(`(debug) text ${JSON.stringify({ category: p.category, type: p.type, from: p.source_name, message: p.message, parameters: p.parameters })}`)
@@ -345,6 +412,7 @@ export class Sidekick {
     if (!player || player === this.client.username || player === this.client.profile?.name) return
     if (this.config.friends.length && !this.config.friends.includes(player.toLowerCase())) return
     this.log(`<${player}> ${message}`)
+    if (isHelp(message, this.config.botName)) { this.listCommands(player); return }
     if (this.bigJob(message)) return
     const order = parseOrder(message, this.config.botName)
     const named = message.toLowerCase().includes(this.config.botName.toLowerCase())
@@ -354,6 +422,15 @@ export class Sidekick {
     if (named) this.talkingTo.set(player, Date.now())
     this.obey(reply.action, player)
     if (reply.say) this.say(reply.say)
+  }
+
+  /** Shown only to whoever asked. As an operator we can print it straight to their screen; otherwise it goes in chat. */
+  private listCommands(player: string) {
+    const lines = [`§e${this.config.botName} can do this. Whisper it: /tell ${this.client.username} <command>`, ...COMMANDS.map(([c, what]) => `§a${c}§r - ${what}`)]
+    const inChat = () => { this.say('I can: ' + COMMANDS.map(([c]) => c).join(', ')) }
+    if (this.catchUp.refused) return inChat()
+    const text = JSON.stringify({ rawtext: [{ text: lines.join('\n') }] })
+    this.command('list', `/tellraw "${player.replace(/["\\]/g, '')}" ${text}`, ok => { if (!ok) inChat() })
   }
 
   obey(action: Action, player: string) {
@@ -391,7 +468,7 @@ export class Sidekick {
   /** Decide what to do this tick: run from creepers, then fight, then follow. */
   private decide(): Move {
     const { world, body, nav } = this
-    if (this.builder || this.inspecting || this.surveying === 'fortify') { this.doing = 'build'; return body.idle() }
+    if (this.builder || this.scouting || this.checking || this.inspecting || this.surveying === 'fortify') { this.doing = 'build'; return body.idle() }
     const friend = this.following ? world.findPlayer(this.following) : undefined
     const creeper = world.nearest(body.pos, 6, e => e.type === 'creeper')
     if (creeper) {
@@ -449,9 +526,11 @@ export class Sidekick {
     if (this.tick === 110n && this.config.kit.length) this.command('builder', '/gamerule sendcommandfeedback false') // keep our commands out of everyone's chat
     if (this.tick % 10n === 0n) this.readOrders()
     if (this.surveying) this.survey()
+    if (this.scouting) this.scout()
+    if (this.checking) this.checkCity()
     if (this.builder) this.build()
     if (this.inspecting) this.checkFort()
-    if (this.tick % 20n === 0n) for (const [id, c] of this.commands) if (this.tick - c.at > 60n) { this.commands.delete(id); c.done?.(true, 'no answer') } // answers can be turned off
+    if (this.tick % 20n === 0n && this.tick - this.lastHeard < 40n) for (const [id, c] of this.commands) if (this.tick - c.at > 60n) { this.commands.delete(id); c.done?.(true, 'no answer') } // answers can be turned off
     if (this.tick >= 100n && this.tick % 60n === 0n) this.equip()
     // Moving before the map arrives means walking blind into things; give it up to five seconds.
     const waiting = this.tick < 100n && !this.map.knownAt(this.body.pos)

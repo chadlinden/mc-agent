@@ -1,4 +1,6 @@
 import crypto from 'node:crypto'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
@@ -10,11 +12,19 @@ const encode = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64ur
  * new one works, we log in with that alone.
  */
 export function createAuth(profile: string, folder: string, onCode: (d: any) => void) {
+  const signedIn = path.join(folder, 'signed-in')
   const { Authflow, Titles } = require('prismarine-auth')
-  const flow = new Authflow(profile, folder, { authTitle: Titles.MinecraftNintendoSwitch, deviceType: 'Nintendo', flow: 'live' }, onCode)
+  const flow = new Authflow(profile, folder, { authTitle: Titles.MinecraftNintendoSwitch, deviceType: 'Nintendo', flow: 'live' }, (d: any) => {
+    if (existsSync(signedIn) && !process.env.SIGN_IN) {
+      console.error("Microsoft won't renew this account's sign-in. It may be locked: check it in a browser at https://account.microsoft.com. Stopping, since retrying can only make that worse. To sign in again: SIGN_IN=1 npm start")
+      process.exit(1)
+    }
+    onCode(d)
+  })
   let tokenOnly = false
   flow.getMinecraftBedrockToken = async (publicKey: string, options: any = {}) => {
     const token = await flow.getMinecraftBedrockMultiplayerToken(publicKey, options)
+    mkdirSync(folder, { recursive: true }); writeFileSync(signedIn, '')
     try {
       const chain = await flow.getMinecraftBedrockChain(publicKey)
       tokenOnly = false

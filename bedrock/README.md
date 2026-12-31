@@ -22,6 +22,8 @@ Ordinary chat may not reach a new account. Whispers do: `/tell <its gamertag> fo
 
 With cheats on and the bot an operator, stand in a village and send `fortify`. It surveys the village, saves the land, then builds a wall that steps with the terrain, with a walkway, corner towers, four gates, lights and golems. `unfortify` nearby puts the land back, and `resume` picks up a build after a restart.
 
+Send `build venice` for a city: it scouts for flat land or shallow water nearby, saves it, and builds canals, bridges, about 130 houses and St Mark's (`src/venice.ts`, `src/site.ts`). `build venice here` skips the scouting. `unfortify` undoes it too.
+
 `src/village.ts` finds the village, `src/fort.ts` plans, `src/builder.ts` builds, `src/inspect.ts` checks the result. Orders can also be written to `bedrock/.orders`, one per line. Every fort's undo note is a `.fort-*.json` file here; don't delete it if you may want the land back.
 
 ## How it moves

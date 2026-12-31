@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
 import bedrock from 'bedrock-protocol'
-import { parseOrder, parseReply } from '../src/brain.ts'
+import { COMMANDS, parseOrder, parseReply } from '../src/brain.ts'
 import { loadConfig } from '../src/config.ts'
 import { Sidekick } from '../src/sidekick.ts'
 import { FakeServer, VERSION } from './fake-server.ts'
@@ -125,6 +125,18 @@ test('fortifies a village when asked, saving the land first', { timeout: 60000 }
   const first = world.commands.findIndex(c => c.startsWith('/fill')); const saves = world.commands.filter(c => c.startsWith('/structure save'))
   assert.ok(saves.length >= 1); assert.ok(world.commands.slice(first).every(c => !c.startsWith('/structure')))
   assert.equal(bot.fighting, true)
+  clean(world, logs)
+})
+
+test('lists what it can do when asked', { timeout: 20000 }, async () => {
+  const { world, logs } = await play(undefined, {}, false, w => { w.operator = true })
+  await until('greeting', () => world.chats.length === 1)
+  world.chat('What can you do?')
+  await until('the list', () => world.commands.some(c => c.startsWith('/tellraw "EmmaTest" ')))
+  const list = JSON.parse(world.commands.find(c => c.startsWith('/tellraw'))!.replace('/tellraw "EmmaTest" ', '')).rawtext[0].text
+  for (const [c] of COMMANDS) assert.ok(list.includes(c), c)
+  world.operator = false; world.chat('help')
+  await until('the list in chat instead', () => world.chats.some(c => c.includes('fortify')))
   clean(world, logs)
 })
 

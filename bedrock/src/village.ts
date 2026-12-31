@@ -6,6 +6,8 @@ const VILLAGE = /^(bell|bed|composter|barrel|lectern|loom|smoker|blast_furnace|c
 // What counts as ground, as opposed to trees, plants, water and buildings.
 const GROUND = /^(grass_block|dirt|coarse_dirt|podzol|mycelium|dirt_with_roots|mud|grass_path|farmland|stone|granite|diorite|andesite|tuff|calcite|gravel|sand|red_sand|sandstone|red_sandstone|clay|snow|ice|packed_ice|blue_ice|moss_block|deepslate|(\w+_)?terracotta|hardened_clay|(\w+_)?ore|bedrock)$/
 
+export const isVillageBlock = (name: string) => VILLAGE.test(name)
+
 export interface Village { minX: number; maxX: number; minZ: number; maxZ: number; blocks: number; center: Vec }
 
 /** The height of the natural ground: the y of the top ground block, or null if the map doesn't reach. */
