@@ -1,0 +1,15 @@
+{
+  "name": "mc-agent-bedrock-sidekick",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A sidekick that joins a friend's Minecraft Bedrock world, follows you, fights monsters and chats",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "test": "node --test --test-force-exit test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "bedrock-protocol": "3.62.0" },
+  "devDependencies": { "@types/node": "^24.0.0", "typescript": "^5.9.0" }
+}

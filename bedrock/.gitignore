@@ -1,0 +1,7 @@
+node_modules/
+.env
+.auth/
+.orders
+.last-fort.json
+.building.json
+.fort-*.json
