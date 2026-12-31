@@ -65,7 +65,7 @@ const askClaude = (program: string, model: string) => async (prompt: string) => 
   if (a.is_error || !a.structured_output) throw new Error(`Claude couldn't: ${String(a.result).slice(0, 200)}`); return a.structured_output
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv.length > 6) {
+if (process.argv[1] && /invent\.(mjs|ts)$/.test(process.argv[1]) && process.argv.length > 6) {
   const [, , request, library, list, program, model] = process.argv as string[]
   try { if (!existsSync(list!)) throw new Error('no block list'); console.log(JSON.stringify({ file: await invent(request!, library!, new Set(readFileSync(list!, 'utf8').split('\n')), askClaude(program!, model!)) })) } catch (e) { console.log(JSON.stringify({ problem: (e as Error).message })) }
 }

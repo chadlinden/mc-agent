@@ -112,22 +112,23 @@ export const place = (piece: Piece) => (map: Volume, near: { x: number; y: numbe
 export function bridge(map: Volume, near: { x: number; y: number; z: number }, look = 0) {
   const [fx, fz] = [[0, -1], [1, 0], [0, 1], [-1, 0]][look] as [number, number]; const [sx, sz] = [-fz, fx]
   const at = (s: number, v: number): [number, number] => [near.x + fx * s + sx * v, near.z + fz * s + sz * v]
-  const land = (s: number, v = 0) => { const [x, z] = at(s, v); const g = groundAt(map as never, x, z, near.y); return g === null ? null : { g, wet: map.isWater(x, g + 1, z) } }
+  /** The ground at a step along the way. Too deep to see the bottom counts as a gap; null is land he can't see at all. */
+  const land = (s: number, v = 0): { g: number; wet: boolean; deep?: boolean } | null => { const [x, z] = at(s, v); if (!map.known(x, near.y, z)) return null; const g = groundAt(map as never, x, z, near.y) ?? groundAt(map as never, x, z, near.y - 60); return g === null ? { g: map.min[1]!, wet: true, deep: true } : { g, wet: map.isWater(x, g + 1, z) } }
   const here = land(0); if (!here) return "I can't see far enough. Try again in a moment."; let from = 0; let y0 = here.g
   if (here.wet) return 'Stand on the bank, look across, and ask me again.'
   for (; from < 48; from++) { const n = land(from + 1); if (!n || n.wet || n.g < y0 - 2) break; y0 = n.g } if (from >= 48) return "I don't see any water or gap that way. Stand at the edge, look across it, and ask me again."
-  let to = from + 2; let y1 = 0; for (; to < 118; to++) { const [a, b] = [land(to), land(to + 1)]; if (!a || !b) return "I can't see the other side from here. Try a narrower spot."; if (!a.wet && !b.wet && a.g >= y0 - 5 && b.g >= y0 - 5) { y1 = a.g; break } } if (to >= 118) return "It's too far across there for one bridge. Try a narrower spot."
+  let to = from + 2; let y1 = 0; for (; to < 118; to++) { const [a, b] = [land(to), land(to + 1)]; if (!a || !b) return "I can't see the other side from here. Try a narrower spot."; const low = y0 - 4 - (to - from) * 0.25; if (!a.wet && !b.wet && a.g >= low && b.g >= low) { y1 = a.g; break } } if (to >= 118) return "It's too far across there for one bridge. Try a narrower spot."
   let start = from - 1; let end = to + 1; while (Math.abs(y1 - y0) > (end - start) * 0.3 && end < 124) { end++; const l = land(end); if (l && !l.wet) y1 = l.g }
   const n = end - start; const rise = Math.min(7, Math.max(1, Math.round(n / 9))); const phases: Phase[] = [{ name: 'clearing the way', orders: [] }]; const put = (s0: number, h0: number, v0: number, s1: number, h1: number, v1: number, block: string) => { if (h1 < h0) return; const [a, b] = at(s0, v0); const [c, d] = at(s1, v1); phases.at(-1)!.orders.push({ text: `/fill ${Math.min(a, c)} ${h0} ${Math.min(b, d)} ${Math.max(a, c)} ${h1} ${Math.max(b, d)} ${block}`, at: near }) }
   const top = (s: number) => { const t = (s - start) / n; return Math.round((y0 + 1 + (y1 - y0) * t + 4 * rise * t * (1 - t)) * 2) / 2 } // walking height, half a block at a time
   for (let s = start; s <= end; s++) for (let v = -3; v <= 3; v++) for (let h = Math.floor(top(s)); h <= Math.floor(top(s)) + 5; h++) { const [x, z] = at(s, v); if (!map.isNatural(x, h, z)) return "Something's already built in the way there. Try a little to one side." }
   for (let s = start; s <= end; s++) put(s, Math.floor(top(s)), -3, s, Math.floor(top(s)) + 5, 3, 'air')
   phases.push({ name: 'the piers', orders: [] }); const span = Math.max(6, Math.round(n / Math.max(2, Math.round(n / 10)))); const deckAt = (s: number) => Math.ceil(top(s)) - 1
-  for (let s = start; s <= end; s++) { const k = (s - start) % span; const middle = s > start + 2 && s < end - 2; if (middle && (k === 0 || k === 1)) for (const v of [-2, 2]) { const l = land(s, v); if (l) { put(s, l.g - 1, v, s, deckAt(s) - 1, v, 'stone_bricks'); put(s, deckAt(s) - 2, -1, s, deckAt(s) - 2, 1, 'stone_bricks') } } }
+  for (let s = start; s <= end; s++) { const k = (s - start) % span; const middle = s > start + 2 && s < end - 2; if (middle && (k === 0 || k === 1)) for (const v of [-2, 2]) { const l = land(s, v); if (l && !l.deep) { put(s, l.g - 1, v, s, deckAt(s) - 1, v, 'stone_bricks'); put(s, deckAt(s) - 2, -1, s, deckAt(s) - 2, 1, 'stone_bricks') } } }
   phases.push({ name: 'the deck', orders: [] })
   for (let s = start; s <= end; s++) { const t = top(s); const half = t % 1 !== 0; const d = Math.floor(t); put(s, d - (half ? 1 : 2), -2, s, d - 1, 2, 'spruce_planks'); put(s, d - 2, -3, s, d - 1, -3, 'stone_bricks'); put(s, d - 2, 3, s, d - 1, 3, 'stone_bricks'); if (half) put(s, d, -2, s, d, 2, 'spruce_slab[type=bottom]')
     for (const v of [-3, 3]) { put(s, d, v, s, d, v, 'stone_bricks'); put(s, d + 1, v, s, d + 1, v, 'stone_brick_wall'); if ((s - start) % span === 0 || s === end) { put(s, d + 1, v, s, d + 1, v, 'chiseled_stone_bricks'); put(s, d + 2, v, s, d + 2, v, 'lantern') } } }
-  const [px, pz] = at(start - 1, 0); return { say: `a bridge ${to - from - 1} blocks across, from here to the other side`, phases, spot: { x: px, y: y0 + 1, z: pz } }
+  const [px, pz] = at(start - 1, 0); return { say: `a bridge ${to - from - 1} blocks across, going ${NAMES[look]} to the other side`, phases, spot: { x: px, y: y0 + 1, z: pz } }
 }
 export const PIECES = { azumaya: place(azumaya), office: place(office), bridge }
 

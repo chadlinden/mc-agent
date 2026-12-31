@@ -111,6 +111,11 @@ test('inventing: designs are locked in, and bad ones are refused', async () => {
   assert.match(inspect(await draw("box(-9,1,-9,9,1,9,'tnt')"), BLOCKS).join(), /tnt is not allowed/); assert.match(inspect(await draw("box(-3,0,-3,3,1,3,'stone_bricks'); box(-3,20,-3,3,21,3,'stone_bricks')"), BLOCKS).join(), /float/)
 })
 
+test('bridge: from a hilltop down to a low bank, over water too deep to see the bottom of', () => {
+  const water: [number, number, number, string][] = []; for (let x = -60; x < 60; x++) for (let z = -54; z < -3; z++) for (let y = 30; y <= 62; y++) water.push([x, y, z, 'minecraft:water[level=0]'])
+  const map = land(272, (_x, z) => (z >= -3 ? 73 : z > -54 ? 29 : 62), water); const p = PIECES.bridge(map, { x: 0, y: 74, z: 0 }, 0); assert.ok(typeof p !== 'string', String(p)); const { out } = decode(encode(map, p))
+  const name = (x: number, y: number, z: number) => (out.get(`${x},${y},${z}`) ?? 'minecraft:' + map.name(x, y, z)).replace('minecraft:', ''); assert.ok([...walk(name, [0, 74, 0], 40)].some(k => Number(k.split(',')[2]) < -58), "can't cross")
+})
 test('bridge: reaches the other bank and can be walked, in every direction', () => {
   for (const look of [0, 1, 2, 3]) {
     const [fx, fz] = [[0, -1], [1, 0], [0, 1], [-1, 0]][look]!; const along = (x: number, z: number) => x * fx! + z * fz!; const river: [number, number, number, string][] = []
