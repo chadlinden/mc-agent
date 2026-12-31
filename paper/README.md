@@ -8,6 +8,10 @@ Say his name in chat, or use `/sparky`: "sparky what can you do", "sparky follow
 
 "sparky make a zen garden", then "now add an azumaya", or "give me an office building". Pieces like these go on the nearest clear ground and face you. Add "at 100 -200" to choose a place.
 
+"Sparky build a bridge" spans the water or gap you're looking across, from the bank you stand on.
+
+After every build he saves a picture to `Pictures/Sparky`. "Take a picture" takes one of what you're looking at, and "take a picture of the garden" one of that build. `planner/photo.ts` draws them from the world's blocks, with the textures in the copy of Minecraft Java on this computer. `pictures` and `game-jar` in `config.yml` change the folder and the game file.
+
 Ask for anything else ("build me a water tower") and he works out a new design. `planner/invent.ts` asks Claude Code (`claude -p`, signed in on this computer, no tools) to write a short drawing program. The program runs in `planner/sandbox.mjs` with no files, network or other programs, is checked, and is kept in `plugins/Sparky/designs`, so next time it's instant. "A different water tower" makes a new one. `design-model` and `claude` in `config.yml` set the model and the program.
 
 Only operators can ask him to build (`sparky.build`). He asks before building, saves the land first, and never puts a city where something has been built.

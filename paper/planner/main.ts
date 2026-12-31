@@ -1,4 +1,4 @@
-// node planner.mjs <fort|venice|mine|garden|azumaya|office|made> <map file> <plan file> <x> <y> <z> [way the player looks, 0 to 3 from north] [design file, for made]
+// node planner.mjs <fort|venice|mine|garden|azumaya|office|bridge|made> <map file> <plan file> <x> <y> <z> [way the player looks, 0 to 3 from north] [design file, for made]
 import { readFileSync, writeFileSync } from 'node:fs'
 import { planFort, type Phase } from '../../bedrock/src/fort.ts'
 import { findPlace } from '../../bedrock/src/site.ts'

@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /** Turns what a player says into something Sparky can do. */
 final class Orders {
-    enum Kind { HELP, FOLLOW, STAY, FIGHT, PEACE, FORTIFY, MINE, MINE_REPORT, MINE_STOP, MINE_START, VENICE, GARDEN, AZUMAYA, OFFICE, CREATE, OTHER_CITY, YES, NO, STOP, RESUME, UNDO, REPAIR, LIST, VISIT, UNKNOWN }
+    enum Kind { HELP, FOLLOW, STAY, FIGHT, PEACE, FORTIFY, MINE, MINE_REPORT, MINE_STOP, MINE_START, VENICE, GARDEN, AZUMAYA, OFFICE, BRIDGE, PHOTO, CREATE, OTHER_CITY, YES, NO, STOP, RESUME, UNDO, REPAIR, LIST, VISIT, UNKNOWN }
 
     static Kind parse(String said) {
         String t = said.toLowerCase(Locale.ROOT).replaceAll("[’']", "").replaceAll("[^a-z ]", " ").replaceAll("\\b(hey|hi|please|spark(?:y|ey|ie)?|can you|could you|now|ok|okay|alright|all right|um|uh)\\b", " ").replaceAll("\\s+", " ").trim();
@@ -13,6 +13,7 @@ final class Orders {
         if (t.matches("(start|resume|keep|restart|open) (the )?(mine|mining|digging)")) return Kind.MINE_START;
         if (t.matches("(hows|how is|whats in|check on|check) (the |our |my )?(mine|mining|crew)( going| doing)?|what (did|has|have) (the |our )?(mine|crew|they) (find|found)")) return Kind.MINE_REPORT;
         if (t.matches(".*\\b(establish|found|set up|settle|build|make|start|create)\\b.*\\b(mine|mining|mineshaft)\\b.*")) return Kind.MINE;
+        if (t.matches(".*\\b(take|snap|get|grab|shoot)\\b.*\\b(picture|pictures|photo|photos|screenshot|snapshot|pic)\\b.*|(picture|photo|screenshot)")) return Kind.PHOTO;
         if (t.matches("(yes|yeah|yep|do it|go ahead|go for it|build it|start)")) return Kind.YES;
         if (t.matches("(no|nope|never ?mind|cancel|forget it|dont)")) return Kind.NO;
         if (t.matches("(stop|pause|quit) (building|the build|work|working)")) return Kind.STOP;
@@ -32,6 +33,7 @@ final class Orders {
         if (thing.matches("(\\w+ )?(zen|japanese) garden")) return Kind.GARDEN;
         if (thing.matches("(.* )?(azumaya|pavilion)")) return Kind.AZUMAYA;
         if (thing.matches("((big|tall|modern|glass) )*office( building| tower| block)?")) return Kind.OFFICE;
+        if (thing.matches("(.* )?bridge( .*)?")) return Kind.BRIDGE;
         return Kind.CREATE;
     }
     private static final java.util.regex.Pattern WANT = java.util.regex.Pattern.compile("(?:^|.* )(?:build|make|give|create|design|add|put|place|get|want|like)(?: (?:me|us|up|in|to have))*(?: (?:a|an|the|another|some|one))? (.+?)(?: (?:(?:right |over |up )?(?:here|there)|in front of (?:me|us)|next to (?:me|us|it|that)|by (?:me|us|it)|at))*$");

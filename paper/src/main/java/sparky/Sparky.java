@@ -16,10 +16,10 @@ import org.bukkit.event.player.*;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class Sparky extends JavaPlugin implements Listener {
-    private Body body; private Works works;
+    private Body body; private Works works; final Camera camera = new Camera(this);
 
     @Override public void onEnable() {
-        getConfig().addDefault("node", "node"); getConfig().addDefault("claude", "claude"); getConfig().addDefault("design-model", "opus"); getConfig().addDefault("mine-ticks-per-block", 30); getConfig().options().copyDefaults(true); saveConfig(); for (String f : List.of("planner.mjs", "invent.mjs", "sandbox.mjs")) saveResource(f, true);
+        getConfig().addDefault("node", "node"); getConfig().addDefault("claude", "claude"); getConfig().addDefault("design-model", "opus"); getConfig().addDefault("pictures", ""); getConfig().addDefault("game-jar", ""); getConfig().addDefault("mine-ticks-per-block", 30); getConfig().options().copyDefaults(true); saveConfig(); for (String f : List.of("planner.mjs", "photo.mjs", "invent.mjs", "sandbox.mjs")) saveResource(f, true);
         body = new Body(this);
         try { works = new Works(this); } catch (IOException e) { throw new IllegalStateException(e); }
         getServer().getPluginManager().registerEvents(this, this);
@@ -44,10 +44,10 @@ public final class Sparky extends JavaPlugin implements Listener {
 
     private void hear(Player p, String text) {
         var k = Orders.parse(text);
-        boolean builds = switch (k) { case FORTIFY, MINE, MINE_STOP, MINE_START, VENICE, GARDEN, AZUMAYA, OFFICE, CREATE, YES, NO, STOP, RESUME, UNDO, REPAIR, VISIT -> true; default -> false; };
+        boolean builds = switch (k) { case FORTIFY, MINE, MINE_STOP, MINE_START, VENICE, GARDEN, AZUMAYA, OFFICE, BRIDGE, PHOTO, CREATE, YES, NO, STOP, RESUME, UNDO, REPAIR, VISIT -> true; default -> false; };
         if (builds && !p.hasPermission("sparky.build")) { say("Sorry " + p.getName() + ", only a grown-up can ask me to do that one."); return; }
         switch (k) {
-            case HELP -> { say("Say my name and then:"); say("follow me, stay, fight, don't fight"); say("fortify this village, make a city like Venice"); say("establish a mining town (or: at 100 -200), how's the mine, stop mining, start mining"); say("stop building, keep going, check it, undo"); say("make a zen garden, now add an azumaya, give me an office building. Or name anything else and I'll work out how"); if (!works.designs().isEmpty()) say("I've taught myself: " + String.join(", ", works.designs())); say("what have you built, take me there"); }
+            case HELP -> { say("Say my name and then:"); say("follow me, stay, fight, don't fight"); say("fortify this village, make a city like Venice"); say("establish a mining town (or: at 100 -200), how's the mine, stop mining, start mining"); say("stop building, keep going, check it, undo"); say("make a zen garden, now add an azumaya, give me an office building, build a bridge (look across the water), take a picture. Or name anything else and I'll work out how"); if (!works.designs().isEmpty()) say("I've taught myself: " + String.join(", ", works.designs())); say("what have you built, take me there"); }
             case FOLLOW -> { body.call(p); say("Right behind you, " + p.getName() + "!"); }
             case STAY -> { body.following = false; say("Okay, I'll wait here."); }
             case FIGHT -> { body.fighting = true; if (!body.here()) body.call(p); say("I've got your back!"); }
@@ -57,6 +57,8 @@ public final class Sparky extends JavaPlugin implements Listener {
             case GARDEN -> spot(p, text, at -> works.plan("garden", p, at));
             case AZUMAYA -> spot(p, text, at -> works.plan("azumaya", p, at));
             case OFFICE -> spot(p, text, at -> works.plan("office", p, at));
+            case BRIDGE -> spot(p, text, at -> works.plan("bridge", p, at));
+            case PHOTO -> works.picture(p, text);
             case CREATE -> spot(p, text, at -> works.create(Orders.thing(text), p, at));
             case MINE_REPORT -> works.askMine();
             case MINE_STOP -> works.pauseMine(true);

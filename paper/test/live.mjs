@@ -60,6 +60,13 @@ const scripts = {
     await say('sparky undo', /sparky yes/); await say('sparky yes', /back how it was|problem/, 100)
   },
   async known() { bot.chat('/gamemode creative'); bot.chat('/tp @s 0 120 0'); await wait(6000); await say('spark now build me a lighthouse at -441 103', /sparky yes|can't fit|wrong|never built/, 100); await say('sparky yes', /All done|problem|Yes to what/, 100); await say('sparky undo', /sparky yes|nothing/); await say('sparky yes', /back how it was|problem/, 100) },
+  async photos() {
+    bot.chat('/gamemode creative'); bot.chat('/gamerule doMobSpawning false'); bot.chat('/time set day'); let r = ''
+    for (const [x, z] of [[-504, 85], [-441, 103], [400, 0], [0, 400], [-400, 0]]) { r = await say(`sparky give me an office building at ${x} ${z}`, /sparky yes|can't fit|wrong/, 200); if (/sparky yes/.test(r)) break }
+    await say('sparky yes', /took a picture|didn't come out|can't take/, 100); await say('sparky take me to the office'); await wait(4000); await say('sparky take a picture', /took a picture|didn't come out|can't take/, 60)
+    bot.chat('/fill ~-20 ~40 ~-3 ~20 ~40 ~-30 stone'); bot.chat('/fill ~-20 ~40 ~-31 ~20 ~40 ~-34 grass_block'); bot.chat('/fill ~-20 ~40 ~3 ~20 ~40 ~-4 grass_block'); bot.chat('/fill ~-20 ~40 ~-5 ~20 ~40 ~-30 air'); bot.chat('/tp @s ~ ~41 ~ 180 0'); await wait(1500)
+    r = await say('sparky build a bridge', /sparky yes|water|gap|built|far|see/, 60); if (/sparky yes/.test(r)) await say('sparky yes', /took a picture|didn't come out/, 60)
+  },
   async undo() { await say('sparky undo', /yes|nothing/); await say('sparky yes', /back how it was|problem/, 300); await wait(1500) },
   async again() { await say('sparky fortify this village', /yes|don't see|wrong|too big/, 200); await say('sparky no', /never mind/) },
   async fort() {
