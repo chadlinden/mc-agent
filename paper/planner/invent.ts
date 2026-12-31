@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
+import { keep, note } from './log.ts'
 import type { Gap } from './pieces.ts'
 
 export type Op = [number, number, number, number, number, number, string]
@@ -51,7 +53,7 @@ export function inspectBridge(ops: Op[], blocks: Set<string>, gap: Gap): string[
   return [...bad].slice(0, 8)
 }
 
-const SYSTEM = `You design buildings and objects for Minecraft Java 1.21.10 by writing plain JavaScript that draws them block by block.
+export const SYSTEM = `You design buildings and objects for Minecraft Java 1.21.10 by writing plain JavaScript that draws them block by block.
 Coordinates: u = left to right (east is +), h = height (h = 0 is the ground layer itself, h = 1 is the first block above it), v = back to front (south is +). The middle is u = 0, v = 0. The FRONT faces +v (south): put the entrance there.
 Functions you may call (nothing else exists except standard JavaScript and Math; no imports, no console, no output):
 box(u0,h0,v0,u1,h1,v1,block)  solid box, corners included | dot(u,h,v,block) | line(u0,h0,v0,u1,h1,v1,block)
@@ -66,27 +68,32 @@ THIS TIME you are designing a BRIDGE that must fit any crossing. The meaning of 
 Write code that works for ANY length and far, using loops and proportions, never fixed numbers for them. The deck must start at v = 0 at h = 0 and end at v = length at h = far, be a continuous walkable path near u = 0, 3 to 7 blocks wide, with two empty blocks above it, and change height by at most one block per step (stairs or slabs make it smoother). Lay out supports, towers, arches and repeats in proportion to length. Supports go down to bed(v, u). Add railings and lights. Stay within u = -12 to 12 and v = -2 to length + 2. Stairs facing=south climb toward +v. For logs lying along the bridge use axis=z, across it axis=x. Rails along the bridge use shape=north_south, and only if a railway was asked for.
 Give it the real look of the style that was asked for. The "say" text must not mention a length.`
 const SCHEMA = { type: 'object', additionalProperties: false, required: ['say', 'code'], properties: { say: { type: 'string', description: 'What it is, under 90 characters, starting with "a" or "an", no full stop' }, code: { type: 'string', description: 'The JavaScript' } } }
-export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40)
+/** A file name for a request. Long ones end in a fingerprint, so that two that start alike stay apart. Works.slug in the plugin must match. */
+export const slug = (s: string) => { const t = s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''); return t.length <= 40 ? t : `${t.slice(0, 40)}_${createHash('sha1').update(t).digest('hex').slice(0, 6)}` }
 
-export async function invent(request: string, library: string, blocks: Set<string>, ask: (prompt: string) => Promise<{ say: string; code: string }>, crosses = false): Promise<string> {
+export async function invent(request: string, library: string, blocks: Set<string>, ask: (prompt: string) => Promise<{ say: string; code: string }>, crosses = false, name = slug(request)): Promise<string> {
   let prompt = `Design this: ${request}`; let last = ''
   for (let go = 0; go < 3; go++) {
     const d = await ask(prompt); let wrong: string[]
     try { wrong = []; if (crosses) for (const g of GAPS) wrong.push(...inspectBridge(await draw(d.code, g), blocks, g)); else wrong = inspect(await draw(d.code), blocks) } catch (e) { wrong = [(e as Error).message] }
-    if (!wrong.length) { mkdirSync(library, { recursive: true }); const file = join(library, `${crosses ? 'bridge_' : ''}${slug(request)}.json`); const say = d.say.replace(/[^\w ,.'()-]/g, '').slice(0, 110); writeFileSync(file, JSON.stringify({ name: slug(request), say: /^an? /i.test(say) ? say : `a ${request}`, request, code: d.code } satisfies Design, null, 1)); return file }
+    note(wrong.length ? 'REJECTED' : 'DESIGNED', `${name}, try ${go + 1} of 3: ${wrong.length ? wrong.join('; ') : d.say}`)
+    if (!wrong.length) { mkdirSync(library, { recursive: true }); const file = join(library, `${crosses ? 'bridge_' : ''}${name}.json`); const say = d.say.replace(/[^\w ,.'()-]/g, '').slice(0, 110); writeFileSync(file, JSON.stringify({ name, say: /^an? /i.test(say) ? say : `a ${request}`, request, code: d.code } satisfies Design, null, 1)); return file }
     last = wrong.join('; '); prompt = `Design this: ${request}\n\nYour last try had these problems: ${last}\nHere is that code. Fix the problems and send the whole thing again.\n\n${d.code}`
   }
   throw new Error(`it kept going wrong: ${last}`)
 }
 
-const askClaude = (program: string, model: string, system: string) => async (prompt: string) => {
-  // no tools, no settings, no saved session: it can only answer
-  const r = await run(program, ['-p', '--model', model, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', system, '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA)], prompt, 420000, mkdtempSync(join(tmpdir(), 'sparky-')))
-  let a: { is_error?: boolean; result?: string; structured_output?: { say: string; code: string } }; try { a = JSON.parse(r.out) } catch { throw new Error(`Claude didn't answer: ${(r.err || r.out).slice(0, 200)}`) }
+/** Puts one question to Claude and gets an answer in the shape asked for. No tools, no settings, no saved session: it can only answer. */
+export async function ask<T>(program: string, model: string, system: string, schema: object = SCHEMA, prompt: string, about = 'design', ms = 600000, effort = ''): Promise<T> {
+  const from = Date.now(); note('ASKED', `${model} (${about}): ${prompt.slice(0, 160)}`)
+  const r = await run(program, ['-p', '--model', model, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', ...(effort ? ['--effort', effort] : []), '--system-prompt', system, '--output-format', 'json', '--json-schema', JSON.stringify(schema)], prompt, ms, mkdtempSync(join(tmpdir(), 'sparky-')))
+  let a: { is_error?: boolean; result?: string; structured_output?: T; usage?: { output_tokens?: number } } | undefined; try { a = JSON.parse(r.out) } catch { /* told apart below */ }
+  note(a && !a.is_error && a.structured_output ? 'ANSWERED' : 'NO ANSWER', `${model} (${about}) after ${((Date.now() - from) / 1000).toFixed(1)} s, ${a?.usage?.output_tokens ?? '?'} tokens, all of it in ${keep(about, { model, system, prompt, seconds: (Date.now() - from) / 1000, answer: a ?? r.out.slice(0, 20000), errors: r.err.slice(0, 5000), exit: r.code })}`)
+  if (!a) throw new Error(r.code === null ? `Claude took longer than ${ms / 1000} seconds` : `Claude didn't answer: ${(r.err || r.out).slice(0, 200)}`)
   if (a.is_error || !a.structured_output) throw new Error(`Claude couldn't: ${String(a.result).slice(0, 200)}`); return a.structured_output
 }
 
 if (process.argv[1] && /invent\.(mjs|ts)$/.test(process.argv[1]) && process.argv.length > 6) {
   const [, , request, library, list, program, model, sort] = process.argv as string[]; const crosses = sort === 'bridge'
-  try { if (!existsSync(list!)) throw new Error('no block list'); console.log(JSON.stringify({ file: await invent(request!, library!, new Set(readFileSync(list!, 'utf8').split('\n')), askClaude(program!, model!, SYSTEM + (crosses ? BRIDGE : '')), crosses) })) } catch (e) { console.log(JSON.stringify({ problem: (e as Error).message })) }
+  try { if (!existsSync(list!)) throw new Error('no block list'); console.log(JSON.stringify({ file: await invent(request!, library!, new Set(readFileSync(list!, 'utf8').split('\n')), p => ask(program!, model!, SYSTEM + (crosses ? BRIDGE : ''), SCHEMA, p), crosses) })) } catch (e) { note('ERROR', `no design: ${(e as Error).message}`); console.log(JSON.stringify({ problem: (e as Error).message })) }
 }

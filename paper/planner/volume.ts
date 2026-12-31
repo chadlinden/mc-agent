@@ -93,6 +93,12 @@ export class Volume {
     const out = lists.map((l, n) => l.sort((p, q) => (n === 0 && phaseCount > 1 ? chunk(p) - chunk(q) || y(q) - y(p) : chunk(p) - chunk(q) || y(p) - y(q)) || p - q))
     return out.map(l => l.map(i => ({ x: Math.floor(i / sy / sz) + this.min[0]!, y: y(i) + this.min[1]!, z: Math.floor(i / sy) % sz + this.min[2]!, id: this.cells[i]! })))
   }
+  /** The drawn area in squares, each only as tall as it needs to be, so that undo saves no more than it must. */
+  drawnTiles(side = 48) {
+    const [sx, sy, sz] = this.size as [number, number, number]; const out: { min: number[]; max: number[] }[] = []
+    for (let a = 0; a < sx; a += side) for (let c = 0; c < sz; c += side) { let [lo, hi] = [Infinity, -Infinity]; for (let x = a; x < Math.min(sx, a + side); x++) for (let z = c; z < Math.min(sz, c + side); z++) { const o = (x * sz + z) * sy; for (let y = 0; y < sy; y++) if (this.phase[o + y]) { lo = Math.min(lo, y); hi = Math.max(hi, y) } } if (hi >= lo) out.push({ min: [a + this.min[0]!, Math.max(0, lo - 1) + this.min[1]!, c + this.min[2]!], max: [Math.min(sx, a + side) - 1 + this.min[0]!, Math.min(sy - 1, hi + 1) + this.min[1]!, Math.min(sz, c + side) - 1 + this.min[2]!] }) }
+    return out
+  }
   drawnBox() {
     const [, sy, sz] = this.size as [number, number, number]; const lo = [Infinity, Infinity, Infinity]; const hi = [-Infinity, -Infinity, -Infinity]
     for (let i = 0; i < this.phase.length; i++) if (this.phase[i]) { const p = [Math.floor(i / sy / sz), i % sy, Math.floor(i / sy) % sz]; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k]!, p[k]!); hi[k] = Math.max(hi[k]!, p[k]!) } }

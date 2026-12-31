@@ -6,6 +6,7 @@ import { encode, fort, venice } from '../planner/main.ts'
 import { planGarden } from '../planner/garden.ts'
 import { planMine } from '../planner/mine.ts'
 import { draw, GAPS, inspectBridge, inspect, invent } from '../planner/invent.ts'
+import { raise, survey, type Master } from '../planner/city.ts'
 import { bridge, made, PIECES } from '../planner/pieces.ts'
 import { toBedrock, toJava } from '../planner/translate.ts'
 import { Volume } from '../planner/volume.ts'
@@ -152,4 +153,27 @@ test('bridge: a new style is tried on several crossings, then fits the real one'
   for (const g of GAPS) { assert.deepEqual(inspectBridge(await draw(good, g), blocks, g), []); assert.match(inspectBridge(await draw("box(-2,0,0,2,0,9,'spruce_planks')", g), blocks, g).join(), /can't walk across/) }
   const map = land(272, (_x, z) => (z >= -4 ? 73 : z > -50 ? 45 : 64)); const p = await bridge(map, { x: 0, y: 74, z: 0 }, 0, '', { say: 'a plank bridge' }, g => draw(good, g)); assert.ok(typeof p !== 'string', String(p)); const { out } = decode(encode(map, p))
   const name = (x: number, y: number, z: number) => (out.get(`${x},${y},${z}`) ?? 'minecraft:' + map.name(x, y, z)).replace('minecraft:', ''); const seen = walk((x, y, z) => name(x, y, z), [0, 74, 0], 40); assert.ok(seen.size > 0); assert.equal(name(0, 73, -5), 'spruce_planks')
+})
+
+test('city: landmarks go where the land suits them, roads reach every door, and nothing overlaps', async () => {
+  const map = wild(); const said: string[] = []; const block = (w: number, d: number, t: number, b: string) => ({ say: 'a hall', ops: [[-(w >> 1), 0, -(d >> 1), w >> 1, 0, d >> 1, 'smooth_stone'], [-(w >> 1), 1, -(d >> 1), w >> 1, t, d >> 1, b]] as [number, number, number, number, number, number, string][] })
+  const site = (name: string, need: 'water' | 'high' | 'flat' | 'any', x: number, z: number, wide = 41) => ({ name, what: name, need, x, z, wide, deep: 31, tall: 20, front: 'south' as const })
+  const m: Master = { name: 'Test City', say: 'a test city', style: '', road: 'modern', sites: [site('academy', 'flat', 0, -40, 55), site('seaport', 'water', 90, 60), site('spaceport', 'high', -90, -90), site('hall', 'any', -60, 80)], links: [[0, 1], [0, 2]], fill: [{ name: 'home', what: 'home', count: 8, wide: 11, deep: 11, tall: 12 }] }
+  const p = await raise(map, { x: 0, y: HILLS(0, 0) + 1, z: 0 }, { tell: t => said.push(t), plan: async land => { assert.match(land, /~/); return m }, design: async what => (what === 'home' ? block(11, 11, 12, 'bricks') : block(what === 'academy' ? 55 : 41, 31, 20, 'white_concrete')) })
+  assert.ok(typeof p !== 'string', String(p)); const sites = p.sites as { name: string; min: number[]; max: number[] }[]; assert.equal(sites.length, 4, said.join('\n')); const { out, h } = decode(encode(map, p)); assert.equal(h.built, 0)
+  for (const a of sites) for (const b of sites) if (a !== b) assert.ok(a.max[0]! < b.min[0]! || b.max[0]! < a.min[0]! || a.max[2]! < b.min[2]! || b.max[2]! < a.min[2]!, `${a.name} overlaps ${b.name}`)
+  const by = (n: string) => sites.find(s => s.name === n)!; const wetness = (s: { min: number[]; max: number[] }) => { let w = 0; let n = 0; for (let x = s.min[0]!; x <= s.max[0]!; x++) for (let z = s.min[2]!; z <= s.max[2]!; z++) { n++; if (HILLS(x, z) < 66) w++ } return w / n }
+  assert.ok(wetness(by('seaport')) > 0.15, `the seaport is on dry land: ${wetness(by('seaport'))}`); assert.ok(by('spaceport').min[1]! > by('seaport').min[1]! + 15, 'the spaceport is not up high')
+  const name = (x: number, y: number, z: number) => (out.get(`${x},${y},${z}`) ?? 'minecraft:' + map.name(x, y, z)).replace('minecraft:', ''); const seen = walk(name, [h.spot.x, h.spot.y, h.spot.z], 220)
+  const doors = (h.sites as { name: string; front: number[]; min: number[] }[]); for (const d of doors) assert.ok([...Array(9).keys()].some(i => [-1, 0, 1, 2].some(e => seen.has(`${d.front[0]! + (i % 3) - 1},${d.min[1]! + e},${d.front[1]! + Math.floor(i / 3) - 1}`))), `can't walk to the ${d.name}`)
+  for (const k of out.keys()) { const [a, b, c] = k.split(',').map(Number) as [number, number, number]; assert.ok(h.regions.some((r: { min: number[]; max: number[] }) => a >= r.min[0]! && a <= r.max[0]! && b >= r.min[1]! && b <= r.max[1]! && c >= r.min[2]! && c <= r.max[2]!), `${k} would not be undone`) }
+  assert.match(p.say as string, /4 landmarks and [4-8] other/); assert.ok(survey(map, { x: 0, y: 80, z: 0 }).text.split('\n').length > 20)
+})
+
+test('the small model is held to what it was offered', async () => {
+  const { settle } = await import('../planner/route.ts'); const { slug } = await import('../planner/invent.ts')
+  const a = (action: string, thing = '', design = '') => settle({ action, thing, design, reply: 'Hi <there>!' }, ['lighthouse.json'])
+  assert.equal(a('known', '', 'lighthouse.json').action, 'known'); assert.equal(a('known', 'a barn', '../../secret.json').action, 'create'); assert.equal(a('known', '', 'nope.json').action, 'none'); assert.equal(a('city').action, 'none'); assert.equal(a('none').reply, 'Hi there!'); assert.equal(a('create', 'a "big" $(barn)').thing, 'a big barn')
+  assert.equal(a('create', 'railroad bridge and trellis').action, 'bridge'); assert.equal(a('create', 'a garden with a bridge').action, 'create')
+  const long = 'year 2400 space and sea port with a science academy'; assert.notEqual(slug(long), slug(long + ' and a zoo')); assert.equal(slug('Water tower'), 'water_tower')
 })

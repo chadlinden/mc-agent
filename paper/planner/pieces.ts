@@ -74,27 +74,30 @@ const office: Piece = {
   },
 }
 
+export interface Rect { x0: number; z0: number; x1: number; z1: number }
+/** For a building with a set place: how far it may shift, what to keep clear of, and whether it may stand in water. */
+export interface Fit { roam: number; used: Rect[]; wet: boolean; slope: number; gap?: number; keepOff: { x: number; z: number } }
 /** Fits one building in near the player, facing them, on ground nobody has built on. */
-export const place = (piece: Piece) => (map: Volume, near: { x: number; y: number; z: number }, look = 0) => {
+export const place = (piece: Piece) => (map: Volume, near: { x: number; y: number; z: number }, look = 0, set?: Fit) => {
   const spin = (k: number, u: number, w: number): [number, number] => (k === 0 ? [u, w] : k === 1 ? [-w, u] : k === 2 ? [-u, -w] : [w, -u])
-  const [fx, fz] = spin(look, 0, -1); const ahead = Math.ceil(piece.deep / 2) + 4; const [ox, oz] = [near.x + fx * ahead, near.z + fz * ahead]
+  const [fx, fz] = spin(look, 0, -1); const ahead = Math.ceil(piece.deep / 2) + 4; const [ox, oz] = set ? [near.x, near.z] : [near.x + fx * ahead, near.z + fz * ahead]; const stay = set?.keepOff ?? near; const gap = set?.gap ?? 2
   const [rx, rz] = look % 2 ? [piece.deep >> 1, piece.wide >> 1] : [piece.wide >> 1, piece.deep >> 1]
   const columns = new Map<number, { g: number; low: number; wet: boolean; trees: number; moss: boolean } | null>()
   /** One column of land, or null where he mustn't build. */
   const column = (x: number, z: number) => {
     const k = (x + 500000) * 1000003 + z; let c = columns.get(k); if (c !== undefined) return c
-    const l = landAt(map, x, z); c = !l || !map.isNatural(x, l.g, z) || map.name(x, l.g, z) === 'gravel' && !l.wet ? null : { g: l.top, low: l.g, wet: l.wet, trees: 0, moss: map.name(x, l.g, z) === 'moss_block' }
+    const l = landAt(map, x, z); c = !l || !map.isNatural(x, l.g, z) || !set && map.name(x, l.g, z) === 'gravel' && !l.wet ? null : { g: l.top, low: l.g, wet: l.wet, trees: 0, moss: map.name(x, l.g, z) === 'moss_block' }
     if (c) for (let h = c.g + 1; h <= c.g + piece.tall; h++) { if (!map.isNatural(x, h, z)) { c = null; break } if (/_(log|leaves)$/.test(map.name(x, h, z))) c.trees++ }
     columns.set(k, c); return c
   }
   let best: { x: number; z: number; y: number; low: number; high: number; cost: number } | null = null
   for (let dx = -piece.roam; dx <= piece.roam; dx += 2) for (let dz = -piece.roam; dz <= piece.roam; dz += 2) {
     const far = Math.hypot(dx, dz); if (far > piece.roam) continue
-    const [cx, cz] = [ox + dx, oz + dz]; if (Math.abs(cx - near.x) <= rx + 1 && Math.abs(cz - near.z) <= rz + 1) continue // not on top of the player
+    const [cx, cz] = [ox + dx, oz + dz]; if (Math.abs(cx - stay.x) <= rx + 1 && Math.abs(cz - stay.z) <= rz + 1) continue; if (set?.used.some(r => cx + rx + gap >= r.x0 && cx - rx - gap <= r.x1 && cz + rz + gap >= r.z0 && cz - rz - gap <= r.z1)) continue // not on top of the player
     const hs: number[] = []; let trees = 0; let moss = 0; let wet = 0; let low = Infinity; let bad = false
     for (let x = cx - rx - 1; x <= cx + rx + 1 && !bad; x++) for (let z = cz - rz - 1; z <= cz + rz + 1; z++) { const c = column(x, z); if (!c) { bad = true; break } hs.push(c.g); low = Math.min(low, c.low); if (c.wet) wet++; trees += c.trees; if (c.moss) moss++ }
     if (bad) continue
-    hs.sort((a, b) => a - b); const y = hs[hs.length >> 1]!; const cost = far * 0.25 + Math.hypot(cx - near.x, cz - near.z) * 0.25 - (piece.garden ? Math.min(1, moss / hs.length * 3) * 6 : 0) + trees * 0.04 + wet / hs.length * 30 + (hs.at(-1)! - hs[0]!) * 2.5
+    hs.sort((a, b) => a - b); const y = hs[hs.length >> 1]!; const cost = far * 0.25 + Math.hypot(cx - near.x, cz - near.z) * 0.25 - (piece.garden ? Math.min(1, moss / hs.length * 3) * 6 : 0) + trees * 0.04 + (set?.wet ? 0 : wet / hs.length * 30) + (hs.at(-1)! - hs[0]!) * 2.5
     if (!best || cost < best.cost) best = { x: cx, z: cz, y, low, high: hs.at(-1)!, cost }
   }
   if (!best) return "I can't find room for that near here without knocking something down. Try an emptier spot."
@@ -105,7 +108,7 @@ export const place = (piece: Piece) => (map: Volume, near: { x: number; y: numbe
   }
   phases.push({ name: 'clearing the spot', orders: [] }); const [hw, hd] = [piece.wide >> 1, piece.deep >> 1]
   const clear = Math.min(map.min[1]! + map.size[1]! - 1 - spot.y, Math.max(piece.tall, spot.high - spot.y + 16)); for (let h = 1; h <= clear; h += 16) box(-hw, h, -hd, hw, Math.min(clear, h + 15), hd, 'air'); if (spot.low <= spot.y) box(-hw + 1, spot.low - spot.y - 1, -hd + 1, hw - 1, -1, hd - 1, 'stone'); box(-hw, 0, -hd, hw, 0, hd, 'grass_block')
-  phases.push(blend(map, spot.x - rx, spot.z - rz, spot.x + rx, spot.z + rz, spot.y, 16))
+  phases.push(blend(map, spot.x - rx, spot.z - rz, spot.x + rx, spot.z + rz, spot.y, set?.slope ?? 16))
   piece.draw(box, (u, h, v, b) => box(u, h, v, u, h, v, b), name => { phases.push({ name, orders: [] }) })
   const [sx, sz] = spin(look, 0, hd + 1); return { say: `${piece.say}, at ${spot.x} ${spot.y + 1} ${spot.z}`, phases, spot: { x: spot.x + sx, y: spot.y + 1, z: spot.z + sz }, frame: { min: [spot.x - rx, spot.y, spot.z - rz], max: [spot.x + rx, spot.y + piece.tall, spot.z + rz] } }
 }
@@ -173,7 +176,7 @@ export interface Gap { length: number; far: number; bed: (number | null)[][] }
 /** What a designer gets to know about a crossing: its length, how much higher the far bank is, and the ground under it. */
 const gapOf = ({ land, start, end, y0, y1 }: Crossing): Gap => ({ length: end - start, far: y1 - y0, bed: Array.from({ length: end - start + 1 }, (_, i) => Array.from({ length: 25 }, (_, k) => { const l = land(start + i, k - 12); return !l || l.deep ? null : l.g - y0 })) })
 
-type Design = { say: string }; type Boxes = [number, number, number, number, number, number, string][]
+type Design = { say: string }
 /** A bridge in whatever style was asked for. Some are his own; the rest come from the library, drawn to fit this crossing. */
 export async function bridge(map: Volume, near: { x: number; y: number; z: number }, look = 0, words = '', design?: Design, draw?: (gap: Gap) => Promise<Boxes>) {
   const c = crossing(map, near, look); if (typeof c === 'string') return c
@@ -188,7 +191,10 @@ export async function bridge(map: Volume, near: { x: number; y: number; z: numbe
 export const PIECES = { azumaya: place(azumaya), office: place(office) }
 
 /** A design from the library, made of the boxes it drew when it was run. */
-export const made = (d: { say: string }, ops: [number, number, number, number, number, number, string][]) => {
+export type Boxes = [number, number, number, number, number, number, string][]
+export const made = (d: { say: string }, ops: Boxes, roam = 64) => {
   let [w, l, t] = [2, 2, 4]; for (const [a, , c, x, y, z] of ops) { w = Math.max(w, Math.abs(a), Math.abs(x)); l = Math.max(l, Math.abs(c), Math.abs(z)); t = Math.max(t, y) }
-  return place({ say: d.say, wide: 2 * w + 1, deep: 2 * l + 1, tall: t + 1, roam: 64, draw: (box, _dot, phase) => { phase('the new design'); for (const o of ops) box(...o) } })
+  return place({ say: d.say, wide: 2 * w + 1, deep: 2 * l + 1, tall: t + 1, roam, draw: (box, _dot, phase) => { phase('the new design'); for (const o of ops) box(...o) } })
 }
+
+export const fit = (d: { say: string; ops: Boxes }, map: Volume, at: { x: number; y: number; z: number }, look: number, set: Fit) => made(d, d.ops, set.roam)(map, at, look, set)
