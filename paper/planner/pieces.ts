@@ -1,11 +1,14 @@
 import type { Phase } from '../../bedrock/src/fort.ts'
 import { groundAt } from '../../bedrock/src/village.ts'
 import { blend, column as landAt } from './ground.ts'
+import { spin, turn } from './turn.ts'
 import type { Volume } from './volume.ts'
 
 const NAMES = ['north', 'east', 'south', 'west']; const TILE = 'deepslate_tile'
 type Box = (u0: number, h0: number, v0: number, u1: number, h1: number, v1: number, block: string) => void
-interface Piece { say: string; wide: number; deep: number; tall: number; roam: number; garden?: boolean; draw: (box: Box, dot: (u: number, h: number, v: number, block: string) => void, phase: (name: string) => void) => void }
+export interface Trial { name: string; steps: [number, number, number, string][]; expects: [number, number, number, string][]; once: boolean }
+export interface Machine { trials?: Trial[]; moves?: [number, number, number][] }
+interface Piece extends Machine { say: string; wide: number; deep: number; tall: number; roam: number; garden?: boolean; sealed?: number; draw: (box: Box, dot: (u: number, h: number, v: number, block: string) => void, phase: (name: string) => void) => void }
 
 /** An open-sided garden pavilion, with benches round three sides. Its front is on the south. */
 const azumaya: Piece = {
@@ -79,7 +82,6 @@ export interface Rect { x0: number; z0: number; x1: number; z1: number }
 export interface Fit { roam: number; used: Rect[]; wet: boolean; slope: number; gap?: number; keepOff: { x: number; z: number } }
 /** Fits one building in near the player, facing them, on ground nobody has built on. */
 export const place = (piece: Piece) => (map: Volume, near: { x: number; y: number; z: number }, look = 0, set?: Fit) => {
-  const spin = (k: number, u: number, w: number): [number, number] => (k === 0 ? [u, w] : k === 1 ? [-w, u] : k === 2 ? [-u, -w] : [w, -u])
   const [fx, fz] = spin(look, 0, -1); const ahead = Math.ceil(piece.deep / 2) + 4; const [ox, oz] = set ? [near.x, near.z] : [near.x + fx * ahead, near.z + fz * ahead]; const stay = set?.keepOff ?? near; const gap = set?.gap ?? 2
   const [rx, rz] = look % 2 ? [piece.deep >> 1, piece.wide >> 1] : [piece.wide >> 1, piece.deep >> 1]
   const columns = new Map<number, { g: number; low: number; wet: boolean; trees: number; moss: boolean } | null>()
@@ -103,14 +105,16 @@ export const place = (piece: Piece) => (map: Volume, near: { x: number; y: numbe
   if (!best) return "I can't find room for that near here without knocking something down. Try an emptier spot."
   const phases: Phase[] = []; const spot = best
   const box: Box = (u0, h0, v0, u1, h1, v1, block) => {
-    const [a, b] = spin(look, u0, v0); const [c, d] = spin(look, u1, v1); const turned = block.replace(/facing=(\w+)/, (_, f) => `facing=${NAMES.includes(f) ? NAMES[(NAMES.indexOf(f) + look) % 4] : f}`)
+    const [a, b] = spin(look, u0, v0); const [c, d] = spin(look, u1, v1); const turned = turn(block, look)
     phases.at(-1)!.orders.push({ text: `/fill ${spot.x + Math.min(a, c)} ${spot.y + h0} ${spot.z + Math.min(b, d)} ${spot.x + Math.max(a, c)} ${spot.y + h1} ${spot.z + Math.max(b, d)} ${turned}`, at: near })
   }
   phases.push({ name: 'clearing the spot', orders: [] }); const [hw, hd] = [piece.wide >> 1, piece.deep >> 1]
   const clear = Math.min(map.min[1]! + map.size[1]! - 1 - spot.y, Math.max(piece.tall, spot.high - spot.y + 16)); for (let h = 1; h <= clear; h += 16) box(-hw, h, -hd, hw, Math.min(clear, h + 15), hd, 'air'); if (spot.low <= spot.y) box(-hw + 1, spot.low - spot.y - 1, -hd + 1, hw - 1, -1, hd - 1, 'stone'); box(-hw, 0, -hd, hw, 0, hd, 'grass_block')
+  if (piece.sealed !== undefined) box(-hw, piece.sealed, -hd, hw, -1, hd, 'stone')
   phases.push(blend(map, spot.x - rx, spot.z - rz, spot.x + rx, spot.z + rz, spot.y, set?.slope ?? 16))
   piece.draw(box, (u, h, v, b) => box(u, h, v, u, h, v, b), name => { phases.push({ name, orders: [] }) })
-  const [sx, sz] = spin(look, 0, hd + 1); return { say: `${piece.say}, at ${spot.x} ${spot.y + 1} ${spot.z}`, phases, spot: { x: spot.x + sx, y: spot.y + 1, z: spot.z + sz }, frame: { min: [spot.x - rx, spot.y, spot.z - rz], max: [spot.x + rx, spot.y + piece.tall, spot.z + rz] } }
+  const put = <T extends unknown[]>([u, h, v, ...more]: [number, number, number, ...T]): [number, number, number, ...T] => { const [a, b] = spin(look, u, v); return [spot.x + a, spot.y + h, spot.z + b, ...more] }
+  const [sx, sz] = spin(look, 0, hd + 1); return { ...(piece.trials?.length ? { trials: piece.trials.map(t => ({ ...t, steps: t.steps.map(q => put(q)), expects: t.expects.map(([u, h, v, w]) => put([u, h, v, turn(w, look)])) })), moves: (piece.moves ?? []).map(q => put(q)) } : {}), say: `${piece.say}, at ${spot.x} ${spot.y + 1} ${spot.z}`, phases, spot: { x: spot.x + sx, y: spot.y + 1, z: spot.z + sz }, frame: { min: [spot.x - rx, spot.y, spot.z - rz], max: [spot.x + rx, spot.y + piece.tall, spot.z + rz] } }
 }
 
 /** The crossing the player is looking over: where it starts and ends, and how high each bank is. */
@@ -192,9 +196,10 @@ export const PIECES = { azumaya: place(azumaya), office: place(office) }
 
 /** A design from the library, made of the boxes it drew when it was run. */
 export type Boxes = [number, number, number, number, number, number, string][]
-export const made = (d: { say: string }, ops: Boxes, roam = 64) => {
+export const made = (d: { say: string } & Machine, ops: Boxes, roam = 64) => {
   let [w, l, t] = [2, 2, 4]; for (const [a, , c, x, y, z] of ops) { w = Math.max(w, Math.abs(a), Math.abs(x)); l = Math.max(l, Math.abs(c), Math.abs(z)); t = Math.max(t, y) }
-  return place({ say: d.say, wide: 2 * w + 1, deep: 2 * l + 1, tall: t + 1, roam, draw: (box, _dot, phase) => { phase('the new design'); for (const o of ops) box(...o) } })
+  let sealed: number | undefined; if (d.trials?.length) { w += 2; l += 2; sealed = Math.min(0, ...ops.map(o => o[1])) - 2 } // a machine gets a jacket of stone, or ground water washes its redstone away
+  return place({ say: d.say, sealed, trials: d.trials, moves: d.moves, wide: 2 * w + 1, deep: 2 * l + 1, tall: t + 1, roam, draw: (box, _dot, phase) => { phase('the new design'); for (const o of ops) box(...o) } })
 }
 
-export const fit = (d: { say: string; ops: Boxes }, map: Volume, at: { x: number; y: number; z: number }, look: number, set: Fit) => made(d, d.ops, set.roam)(map, at, look, set)
+export const fit = (d: { say: string; ops: Boxes } & Machine, map: Volume, at: { x: number; y: number; z: number }, look: number, set: Fit) => made(d, d.ops, set.roam)(map, at, look, set)

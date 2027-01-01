@@ -14,7 +14,7 @@ final class Plan {
     record Phase(String name, int count) { }
     final String say; final int[] min = new int[3], max = new int[3], spot = new int[3]; final int count, built; final List<Creature> creatures = new ArrayList<>(); final List<Phase> phases = new ArrayList<>();
     final List<int[][]> regions = new ArrayList<>(); record Site(String name, int[] min, int[] max, int[] front) { }
-    final List<Site> sites = new ArrayList<>(); final JsonObject mine; final int[][] frame;
+    final List<Site> sites = new ArrayList<>(); final JsonObject mine; final JsonArray trials; final int[][] frame;
     final BlockData[] palette; private final ByteBuffer cells;
 
     Plan(Path file) throws IOException {
@@ -28,7 +28,7 @@ final class Plan {
         else regions.add(new int[][] {{min[0] - 1, min[1] - 1, min[2] - 1}, {max[0] + 1, max[1] + 1, max[2] + 1}});
         if (h.has("sites")) for (JsonElement e : h.getAsJsonArray("sites")) { JsonObject o = e.getAsJsonObject(); sites.add(new Site(o.get("name").getAsString(), ints(o.getAsJsonArray("min")), ints(o.getAsJsonArray("max")), ints(o.getAsJsonArray("front")))); }
         frame = h.has("frame") ? new int[2][3] : null; if (frame != null) for (int i = 0; i < 3; i++) { frame[0][i] = h.getAsJsonObject("frame").getAsJsonArray("min").get(i).getAsInt(); frame[1][i] = h.getAsJsonObject("frame").getAsJsonArray("max").get(i).getAsInt(); }
-        mine = h.has("mine") ? h.getAsJsonObject("mine") : null;
+        trials = h.has("trials") ? h.getAsJsonArray("trials") : null; mine = h.has("mine") ? h.getAsJsonObject("mine") : null;
         for (JsonElement e : h.getAsJsonArray("creatures")) { JsonObject c = e.getAsJsonObject(); creatures.add(new Creature(c.get("type").getAsString(), c.get("x").getAsDouble(), c.get("y").getAsDouble(), c.get("z").getAsDouble())); }
         for (JsonElement e : h.getAsJsonArray("phases")) { JsonObject p = e.getAsJsonObject(); phases.add(new Phase(p.get("name").getAsString(), p.get("count").getAsInt())); }
         JsonArray names = h.getAsJsonArray("palette"); palette = new BlockData[names.size()];

@@ -24,7 +24,7 @@ final class Works {
     }
     private final Map<String, Mine> mines = new TreeMap<>();
 
-    Works(Sparky plugin) throws IOException { this.plugin = plugin; dir = Files.createDirectories(plugin.getDataFolder().toPath().resolve("builds")); }
+    Works(Sparky plugin) throws IOException { this.plugin = plugin; lab = new Lab(plugin); dir = Files.createDirectories(plugin.getDataFolder().toPath().resolve("builds")); }
     boolean knows(String thing) { return Files.exists(library().resolve(slug(thing) + ".json")); }
     boolean busy() { return job != null || thinking; }
 
@@ -48,8 +48,8 @@ final class Works {
         CompletableFuture.supplyAsync(() -> {
             try {
                 Path list = dir.resolve("blocks.tmp").toAbsolutePath(); Files.write(list, Arrays.stream(Material.values()).filter(m -> !m.isLegacy() && m.isBlock()).map(m -> m.getKey().getKey()).toList());
-                Process run = plugin.node(plugin.file("invent.mjs").toString(), want, library().toString(), list.toString(), plugin.getConfig().getString("claude", "claude"), plugin.getConfig().getString("design-model", "opus"), bridge ? "bridge" : "").redirectErrorStream(true).start(); run.getOutputStream().close();
-                String said = new String(run.getInputStream().readAllBytes()).trim(); run.waitFor(); return said.substring(said.lastIndexOf('\n') + 1);
+                Process run = plugin.node(plugin.file("invent.mjs").toString(), want, library().toString(), list.toString(), plugin.getConfig().getString("claude", "claude"), plugin.getConfig().getString("design-model", "opus"), bridge ? "bridge" : machine ? "machine" : "").redirectErrorStream(true).start(); 
+                return follow(run);
             } catch (IOException | InterruptedException e) { throw new CompletionException(e); }
         }).whenComplete((said, bad) -> plugin.sync(() -> {
             thinking = false; JsonObject a = null; try { if (bad == null) a = com.google.gson.JsonParser.parseString(said).getAsJsonObject(); } catch (RuntimeException e) { plugin.getLogger().warning("designer said: " + said); }
@@ -66,9 +66,8 @@ final class Works {
         Scan.write(plugin, w, at.getBlockX() >> 4, at.getBlockZ() >> 4, 13, Math.max(w.getMinHeight(), Math.min(30, at.getBlockY() - 70)), Math.min(w.getMaxHeight() - 1, Math.max(260, at.getBlockY() + 180)), map).thenApplyAsync(v -> {
             try {
                 Files.write(list, Arrays.stream(Material.values()).filter(m -> !m.isLegacy() && m.isBlock()).map(m -> m.getKey().getKey()).toList());
-                Process run = plugin.node(plugin.file("city.mjs").toString(), map.toString(), out.toString(), library().resolve("cities").toString(), list.toString(), plugin.getConfig().getString("claude", "claude"), plugin.getConfig().getString("design-model", "opus"), "" + at.getBlockX(), "" + at.getBlockY(), "" + at.getBlockZ(), ask).redirectErrorStream(true).start(); run.getOutputStream().close(); designer = run; String last = "";
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(run.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) { for (String line; (line = r.readLine()) != null;) { if (line.startsWith("SAY ")) { String t = line.substring(4); plugin.sync(() -> plugin.say(t)); } else if (!line.isBlank()) { last = line; if (!line.startsWith("{")) plugin.getLogger().info("city: " + line); } } }
-                run.waitFor(); return last;
+                Process run = plugin.node(plugin.file("city.mjs").toString(), map.toString(), out.toString(), library().resolve("cities").toString(), list.toString(), plugin.getConfig().getString("claude", "claude"), plugin.getConfig().getString("design-model", "opus"), "" + at.getBlockX(), "" + at.getBlockY(), "" + at.getBlockZ(), ask).redirectErrorStream(true).start();  designer = run;
+                return follow(run);
             } catch (IOException | InterruptedException e) { throw new CompletionException(e); }
         }).whenComplete((said2, bad) -> plugin.sync(() -> {
             boolean stopped = designer == null && bad == null; designer = null; thinking = false; try { Files.deleteIfExists(map); } catch (IOException ignored) { } if (stopped) return;
@@ -81,6 +80,31 @@ final class Works {
             } catch (Exception e) { plugin.getLogger().log(java.util.logging.Level.SEVERE, "city planning failed", e); plugin.say("Something went wrong while I was planning. The details are in the server log."); }
         }));
     }
+    /** Listens to a designer: passes on what it says, and runs the lab whenever it wants something tried. Returns its last line. */
+    private String follow(Process run) throws IOException, InterruptedException {
+        String last = ""; Writer back = new OutputStreamWriter(run.getOutputStream(), java.nio.charset.StandardCharsets.UTF_8);
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(run.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+            for (String line; (line = r.readLine()) != null;) {
+                if (line.startsWith("SAY ")) { String t = line.substring(4); plugin.sync(() -> plugin.say(t)); }
+                else if (line.startsWith("TRY ")) { if (!told) { told = true; plugin.sync(() -> plugin.say("I'm trying it out in my test lab first, to make sure it really works.")); } back.write(lab.run(Path.of(line.substring(4))) + "\n"); back.flush(); }
+                else if (!line.isBlank()) { last = line; if (!line.startsWith("{")) plugin.getLogger().info("designer: " + line); }
+            }
+        }
+        run.waitFor(); told = false; return last;
+    }
+    private final Lab lab; private volatile boolean told; boolean machine; // whether the thing being ordered has to do something
+    /** Uses every switch of something he has just built for real, and says how it went. */
+    private void prove(String id, Plan plan, World w) {
+        thinking = true; plugin.say("Now I'm testing the switches..."); Set<Bench.Cell> parts = new LinkedHashSet<>(); for (int i = 0; i < plan.count; i++) if (Bench.PARTS.matcher(plan.block(i).getMaterial().getKey().getKey()).matches()) parts.add(new Bench.Cell(plan.x(i), plan.y(i), plan.z(i)));
+        List<Bench.Trial> all = Lab.trials(plan.trials, new Bench.Cell(0, 0, 0)), safe = all.stream().filter(t -> t.steps().stream().noneMatch(s -> s.what().contains(":"))).toList(); // his test items would be left behind in the machine
+        Set<Long> held = new HashSet<>(); for (Bench.Cell c : parts) for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) if (held.add(Chunk.getChunkKey((c.x() >> 4) + a, (c.z() >> 4) + b))) w.addPluginChunkTicket((c.x() >> 4) + a, (c.z() >> 4) + b, plugin);
+        CompletableFuture.supplyAsync(() -> new Bench(plugin, w, new Bench.Cell(0, 0, 0), parts).run(safe)).whenComplete((r, bad) -> plugin.sync(() -> {
+            thinking = false; for (long k : held) w.removePluginChunkTicket((int) k, (int) (k >> 32), plugin); if (bad != null) { plugin.getLogger().log(java.util.logging.Level.WARNING, "testing " + id + " failed", bad); plugin.say("I couldn't finish testing it. The details are in my log."); return; }
+            plugin.log.add("TESTED", id + ": " + (r.problems().isEmpty() ? safe.size() + " trials, everything works" : String.join("; ", r.problems()))); YamlConfiguration c = load(id); c.set("moves", r.moves().stream().map(m -> m.x() + " " + m.y() + " " + m.z()).toList()); save(id, c);
+            plugin.say(r.problems().isEmpty() ? (safe.size() == 1 ? "I tested it and it works: " : "I tested all " + safe.size() + " things it does, and they work: ") + String.join(", ", safe.stream().map(Bench.Trial::name).limit(8).toList()) + "." : "It's built, but " + (r.problems().size() == 1 ? "something doesn't" : r.problems().size() + " things don't") + " work the way they should. The details are in my log. Say \"sparky undo\" to take it away.");
+            picture(id, plan, w);
+        }));
+    }
     private volatile Process designer; // the city being planned, if any
     void plan(String kind, Player p, Location where, Path design) {
         if (busy()) { plugin.say("I'm still busy with the last job. Say \"sparky stop building\" to stop it."); return; }
@@ -91,7 +115,7 @@ final class Works {
     private void search(String kind, Path design, int look, Player p, World w, Location near, int[][] stops, int n) {
         boolean fort = kind.equals("fort"), here = !kind.equals("venice"), mine = kind.equals("mine"); int cx = (near.getBlockX() >> 4) + stops[n][0], cz = (near.getBlockZ() >> 4) + stops[n][1];
         Path map = dir.resolve("map.tmp"), out = dir.resolve("plan.tmp");
-        int low = mine || kind.equals("bridge") ? w.getMinHeight() : fort ? Math.max(w.getMinHeight(), near.getBlockY() - 60) : Math.max(w.getMinHeight(), Math.min(30, near.getBlockY() - 70)), high = fort ? Math.min(w.getMaxHeight() - 1, near.getBlockY() + 80) : Math.min(w.getMaxHeight() - 1, Math.max(190, near.getBlockY() + 95));
+        int low = mine || kind.equals("bridge") ? w.getMinHeight() : fort ? Math.max(w.getMinHeight(), near.getBlockY() - 60) : Math.max(w.getMinHeight(), Math.min(30, near.getBlockY() - 70)), high = fort ? Math.min(w.getMaxHeight() - 1, near.getBlockY() + 80) : Math.min(w.getMaxHeight() - 1, Math.max(210, near.getBlockY() + 170));
         Scan.write(plugin, w, cx, cz, fort ? 10 : Set.of("made", "azumaya", "office", "bridge").contains(kind) ? 8 : 13, low, high, map).thenApplyAsync(v -> {
             try {
                 Process run = plugin.node(plugin.planner().toString(), kind, map.toString(), out.toString(), "" + (here ? near.getBlockX() : (cx << 4) + 8), "" + near.getBlockY(), "" + (here ? near.getBlockZ() : (cz << 4) + 8), "" + look, design == null ? "" : design.toString(), words).redirectErrorStream(true).start();
@@ -136,7 +160,7 @@ final class Works {
     private void state(String id, String s) { plugin.log.add("BUILD", id + " is " + s + (job != null ? ", " + String.format("%,d", job.plan.count) + " blocks" : "")); YamlConfiguration c = load(id); c.set("state", s); save(id, c); }
     List<String> builds() { try (var s = Files.list(dir)) { return new ArrayList<>(s.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".yml")).map(f -> f.replace(".yml", "")).sorted(Comparator.comparing((String f) -> f.substring(Math.max(0, f.length() - 15)))).toList()); } catch (IOException e) { return new ArrayList<>(); } }
     private String latest(java.util.function.Predicate<String> ok) { List<String> b = builds(); for (int i = b.size() - 1; i >= 0; i--) if (ok.test(load(b.get(i)).getString("state"))) return b.get(i); return null; }
-    static String title(String id) { String k = id.replaceFirst("-\\d{8}-\\d{6}$", ""); return switch (k) { case "fort" -> "Village wall"; case "mine" -> "Mining town"; case "venice" -> "Venice"; case "garden" -> "Zen garden"; case "azumaya" -> "Azumaya"; case "office" -> "Office building"; case "bridge" -> "Bridge"; default -> { String t = k.replaceFirst("^(made-(bridge_)?|city-)", "").replace('_', ' '); yield Character.toUpperCase(t.charAt(0)) + t.substring(1); } }; }
+    static String title(String id) { String k = id.replaceFirst("-\\d{8}-\\d{6}$", ""); return switch (k) { case "fort" -> "Village wall"; case "mine" -> "Mining town"; case "venice" -> "Venice"; case "garden" -> "Zen garden"; case "azumaya" -> "Azumaya"; case "office" -> "Office building"; case "bridge" -> "Bridge"; default -> { String t = k.replaceFirst("^(made-(bridge_)?|city-)", ""); if (t.length() == 47) t = t.replaceFirst("(_[^_]*)?_[0-9a-f]{6}$", ""); t = t.replaceFirst("^an?_", "").replace('_', ' '); yield Character.toUpperCase(t.charAt(0)) + t.substring(1); } }; }
     List<String> designs() { try (var s = Files.list(library())) { return s.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".json")).map(f -> f.replace(".json", "").replaceFirst("^bridge_", "").replace('_', ' ')).sorted().toList(); } catch (IOException e) { return List.of(); } }
     void list() {
         List<String> b = builds(); b.removeIf(id -> "undone".equals(load(id).getString("state")));
@@ -230,11 +254,13 @@ final class Works {
             i = 0; step = Step.BUILD; state(id, "building"); plugin.say("Saved. Building now!"); return false;
         }
 
+        private Set<Bench.Cell> moving;
+        private Set<Bench.Cell> moving() { if (moving == null) { moving = new HashSet<>(); for (String m : load(id).getStringList("moves")) { String[] p = m.split(" "); moving.add(new Bench.Cell(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]))); } } return moving; }
         private boolean build() {
             long until = System.nanoTime() + BUDGET;
             while (i < plan.count) {
                 int x = plan.x(i), z = plan.z(i); if (!world.isChunkLoaded(x >> 4, z >> 4) || !held.contains(Chunk.getChunkKey(x >> 4, z >> 4))) { if (!ready(x, z, x, z)) return false; }
-                Block b = world.getBlockAt(x, plan.y(i), z); var want = plan.block(i);
+                Block b = world.getBlockAt(x, plan.y(i), z); var want = plan.block(i); if (repair && plan.trials != null && (moving().contains(new Bench.Cell(x, plan.y(i), z)) || Bench.PARTS.matcher(want.getMaterial().getKey().getKey()).matches())) { i++; continue; } // a door that's open isn't broken
                 if (!b.getBlockData().equals(want)) { if (b.getState(false) instanceof org.bukkit.block.Container c && !(b.getBlockData().getMaterial() == want.getMaterial())) c.getInventory().forEach(it -> { if (it != null) world.dropItemNaturally(b.getLocation().add(0.5, 1, 0.5), it); }); b.setBlockData(want, false); changed++; }
                 i++;
                 if ((i & 31) == 0 && System.nanoTime() > until) break;
@@ -243,7 +269,7 @@ final class Works {
             if (!repair && done >= told + 25 && done < 100) { told = done / 25 * 25; plugin.say(told + "% done. Working on: " + plan.phaseAt(i) + "."); }
             if (i < plan.count) return false;
             if (!repair) for (Plan.Creature c : plan.creatures) { ready((int) c.x(), (int) c.z(), (int) c.x(), (int) c.z()); Entity e = world.spawnEntity(new Location(world, c.x(), c.y(), c.z()), EntityType.valueOf(c.type().toUpperCase(Locale.ROOT))); e.addScoreboardTag("sparky-" + id); if (e instanceof IronGolem g) g.setPlayerCreated(true); if (e instanceof LivingEntity l) l.setRemoveWhenFarAway(false); }
-            state(id, "done"); if (!repair) { World w = world; Bukkit.getScheduler().runTaskLater(plugin, () -> picture(id, plan, w), 40); } if (plan.mine != null) openMines(); plugin.say(repair ? (changed == 0 ? "Every block is right where it should be." : "Fixed " + changed + " blocks.") : "All done! It's at " + plan.spot[0] + " " + plan.spot[1] + " " + plan.spot[2] + ". " + (plan.mine != null ? "The crew is starting to dig! Ask me \"how's the mine\"." : "Don't like it? Say \"sparky undo\".")); return true;
+            state(id, "done"); if (!repair) { World w = world; Bukkit.getScheduler().runTaskLater(plugin, () -> { if (plan.trials != null) prove(id, plan, w); else picture(id, plan, w); }, plan.trials != null ? 5 : 40); } if (plan.mine != null) openMines(); plugin.say(repair ? (changed == 0 ? "Every block is right where it should be." : "Fixed " + changed + " blocks.") : "All done! It's at " + plan.spot[0] + " " + plan.spot[1] + " " + plan.spot[2] + ". " + (plan.mine != null ? "The crew is starting to dig! Ask me \"how's the mine\"." : "Don't like it? Say \"sparky undo\".")); return true;
         }
 
         private boolean undo() throws IOException {

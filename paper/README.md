@@ -20,6 +20,8 @@ Every order can be followed from start to finish in `plugins/Sparky/logs/sparky.
 
 Minecraft chat stops at 256 characters. For a longer order, write it in a book and say "sparky build my book", or paste it into the prompt file (`prompt-file` in the config, otherwise `plugins/Sparky/prompt.txt`) and say "sparky build my prompt".
 
+Ask for something that has to work (a hidden door, a code lock, a lift, a farm) and he designs real redstone. `planner/sandbox.mjs` gives the designer proven parts (`wire`, `slideDoor`, `hatch`, `toggle`, `lock`), and every design has to say what each switch should do. Before it's kept, it's built in an empty world of its own (`sparky_lab`), brought to life with the game's own physics, and every switch is used, facing all four ways; failures go back to the designer with what happened (`Lab.java`, `Bench.java`, `planner/lab.ts`). After building it for real he tests it once more and says what works. `test/machines/` holds small test machines, and `test/fake-claude.mjs` serves them in place of Claude, so the lab can be checked for free.
+
 End an order with `-y` and he starts without asking (unless something people built is in the way).
 
 Ask for anything else ("build me a water tower") and he works out a new design. `planner/invent.ts` asks Claude Code (`claude -p`, signed in on this computer, no tools) to write a short drawing program. The program runs in `planner/sandbox.mjs` with no files, network or other programs, is checked, and is kept in `plugins/Sparky/designs`, so next time it's instant. "A different water tower" makes a new one. `design-model` and `claude` in `config.yml` set the model and the program.

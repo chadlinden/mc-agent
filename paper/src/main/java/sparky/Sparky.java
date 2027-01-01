@@ -32,7 +32,7 @@ public final class Sparky extends JavaPlugin implements Listener {
     Path planner() { return file("planner.mjs"); }
     void sync(Runnable r) { if (isEnabled()) getServer().getScheduler().runTask(this, r); }
     /** One of the bundled programs, told where to write its part of the log. */
-    ProcessBuilder node(String... args) { List<String> all = new ArrayList<>(List.of(getConfig().getString("node", "node"))); all.addAll(List.of(args)); ProcessBuilder b = new ProcessBuilder(all); b.environment().put("SPARKY_LOGS", log.folder.toString()); b.environment().put("SPARKY_ORDER", log.order()); return b; }
+    ProcessBuilder node(String... args) { List<String> all = new ArrayList<>(List.of(getConfig().getString("node", "node"))); all.addAll(List.of(args)); ProcessBuilder b = new ProcessBuilder(all); b.environment().put("SPARKY_LOGS", log.folder.toString()); b.environment().put("SPARKY_ORDER", log.order()); b.environment().put("SPARKY_LAB", "1"); return b; }
     void say(String text) { log.add("SAID", text); getServer().broadcast(Component.text("<Sparky> ", NamedTextColor.GOLD).append(Component.text(text, NamedTextColor.WHITE))); }
 
     @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR) public void onChat(AsyncChatEvent e) {
@@ -87,14 +87,14 @@ public final class Sparky extends JavaPlugin implements Listener {
             if (bad != null || !a.has("action")) { log.add("GUESSED", guess + " by its keywords, because the small model didn't answer" + (bad == null ? "" : ": " + bad)); act(p, here, typed, text, guess, thing, "", sure); return; }
             String action = a.get("action").getAsString(), what = a.get("thing").getAsString(), design = a.get("design").getAsString(); log.add("UNDERSTOOD", action + (what.isEmpty() ? "" : ": " + what) + (design.isEmpty() ? "" : ": " + design));
             if (action.equals("none")) { String reply = a.get("reply").getAsString(); say(reply.isEmpty() ? "I don't know that one. Say \"sparky what can you do\" and I'll tell you." : reply); return; }
-            act(p, here, typed, text, Orders.kind(action), what.isEmpty() ? thing : what, design, sure);
+            if (!works.busy()) works.machine = a.has("machine") && a.get("machine").getAsBoolean(); act(p, here, typed, text, Orders.kind(action), what.isEmpty() ? thing : what, design, sure);
         }));
     }
     private void act(Player p, org.bukkit.Location here, String typed, String text, Orders.Kind k, String thing, String design, boolean sure) {
         log.add("DOING", k + (thing == null ? "" : " " + thing) + (sure ? " (without asking)" : "")); if (GROWNUP.contains(k) && !works.busy()) works.sure = sure; // a word said while he plans doesn't change that order
         if (!design.isEmpty() && !works.busy()) { Path f = works.library().resolve(design); spot(here, typed, at -> works.plan(design.startsWith("bridge_") ? "bridge" : "made", p, at, f)); return; }
         switch (k) {
-            case HELP -> { say("Say my name and then:"); say("follow me, stay, fight, don't fight"); say("fortify this village, make a city like Venice, or describe a whole place: a space academy with a harbor and a town"); say("establish a mining town (or: at 100 -200), how's the mine, stop mining, start mining"); say("stop building, keep going, check it, undo"); say("Long orders: write them in a book or your prompt file, then say build my book, or build my prompt"); say("Put -y on the end and I'll start without asking"); say("make a zen garden, now add an azumaya, give me an office building, build a bridge or a railroad bridge (look across the gap), take a picture. Or name anything else and I'll work out how"); if (!works.designs().isEmpty()) say("I've taught myself: " + String.join(", ", works.designs())); say("what have you built, take me there"); }
+            case HELP -> { say("Say my name and then:"); say("follow me, stay, fight, don't fight"); say("fortify this village, make a city like Venice, or describe a whole place: a space academy with a harbor and a town"); say("establish a mining town (or: at 100 -200), how's the mine, stop mining, start mining"); say("stop building, keep going, check it, undo"); say("Long orders: write them in a book or your prompt file, then say build my book, or build my prompt"); say("I can build redstone too: hidden doors, hatches, lifts, code locks. I test every switch first"); say("Put -y on the end and I'll start without asking"); say("make a zen garden, now add an azumaya, give me an office building, build a bridge or a railroad bridge (look across the gap), take a picture. Or name anything else and I'll work out how"); if (!works.designs().isEmpty()) say("I've taught myself: " + String.join(", ", works.designs())); say("what have you built, take me there"); }
             case FOLLOW -> { body.call(p); say("Right behind you, " + p.getName() + "!"); }
             case STAY -> { body.following = false; say("Okay, I'll wait here."); }
             case FIGHT -> { body.fighting = true; if (!body.here()) body.call(p); say("I've got your back!"); }

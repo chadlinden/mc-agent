@@ -12,11 +12,12 @@ ${Object.entries(ACTIONS).map(([k, v]) => `${k}: ${v}`).join('\n')}
 How to choose: use venice, garden, azumaya, office or known only when that is really what was asked for, with no special look or extras the player would miss. Any other single thing is create, even an odd one. Several separate places or buildings, or a town, campus or city, is city. Words like generate, spawn, construct, "I need" or just the name of a thing all mean build it.
 thing: for create, bridge and city, everything the player wants built, in their own words with every detail kept and typos fixed, without Sparky's name, "build" or where to put it. Otherwise empty.
 design: for known, its file name exactly as listed. Otherwise empty.
+machine: true when it has to do something when used or by itself: redstone, pistons, hidden or automatic doors, traps, lifts, sorters, farms, lamps on switches. False for anything that just stands there.
 reply: for none, one short friendly sentence to say back, fit for a child, and never promise to do anything. Otherwise empty.`
-const text = { type: 'string' }; const SCHEMA = { type: 'object', additionalProperties: false, required: ['action', 'thing', 'design', 'reply'], properties: { action: { type: 'string', enum: Object.keys(ACTIONS) }, thing: text, design: text, reply: text } }
+const text = { type: 'string' }; const SCHEMA = { type: 'object', additionalProperties: false, required: ['action', 'thing', 'design', 'reply', 'machine'], properties: { action: { type: 'string', enum: Object.keys(ACTIONS) }, thing: text, design: text, reply: text, machine: { type: 'boolean' } } }
 
 /** Holds the model to its choices. */
-export function settle(a: { action: string; thing: string; design: string; reply: string }, files: string[]) {
+export function settle(a: { action: string; thing: string; design: string; reply: string; machine?: boolean }, files: string[]) {
   const r = { ...a, thing: a.thing.replace(/[^\p{L}\p{N} ,.'+&-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500), design: files.includes(a.design) ? a.design : '', reply: a.reply.replace(/[^\p{L}\p{N} ,.'!?-]/gu, '').slice(0, 150) }
   if (r.action === 'create' && /^(?:(?!with\b|and\b)[\w-]+ ){0,6}bridge\b/i.test(r.thing)) r.action = 'bridge' // a bridge has to fit its gap
   if (r.action === 'known' && !r.design) r.action = r.thing ? 'create' : 'none'; if (['create', 'city'].includes(r.action) && !r.thing) r.action = 'none'; return r

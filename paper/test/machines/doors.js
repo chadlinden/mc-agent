@@ -1,0 +1,10 @@
+box(-9,0,-6,9,0,9,'smooth_stone')
+box(-9,1,0,9,3,0,'stone_bricks')
+const d=slideDoor({u:0,h:0,v:0,block:'bookshelf',wall:'stone_bricks'})
+wire([[0,-1,3],[0,-1,1]]); dot(0,0,3,'smooth_stone')
+// lever on a block: powers the block under it, and so the dust below
+dot(0,0,4,'smooth_stone'); wire([[0,-1,5],[0,-1,3]]); dot(0,0,5,'smooth_stone'); dot(0,1,5,'lever[face=floor,facing=north]')
+trial('front door',[0,1,5],d.cells.map(c=>[...c,'air']))
+const e=slideDoor({u:14,h:0,v:0,along:'v',block:'oak_planks',wall:'oak_log'})
+box(15,0,0,18,0,0,'oak_planks'); wire([[18,-1,0],[15,-1,0]]); dot(18,1,0,'stone_button[face=floor,facing=north]')
+trial('side door',[18,1,0],e.cells.map(c=>[...c,'air']))

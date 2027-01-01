@@ -91,6 +91,18 @@ const scripts = {
     rmSync(file, { force: true }); await say('sparky build my prompt', /is empty/); writeFileSync(file, 'one\n\nsmall lighthouse\n'); await say('sparky build my prompt', /sparky yes|wrong|fit/, 100); await say('sparky no', /never mind/)
     writeFileSync(file, 'A harbor town with these parts.\n' + '- **Docks**: wooden piers with cranes, 100 200 boats and a fish market\n- **Lighthouse**: red and white\n'.repeat(150) + 'THE END'); await say('sparky build my prompt', /The plan|wrong|couldn't/, 300); await say('sparky stop building', /stopped planning/); await wait(1500)
   },
+  async machines() { // node live.mjs <dir> machines <names...>: with test/fake-claude.mjs as the "claude" in the config, so it costs nothing
+    bot.chat('/gamemode creative'); bot.chat('/gamerule doMobSpawning false'); let i = 0
+    for (const name of process.argv.slice(4)) { bot.chat(`/tp @s ${[300, -300, 0, 0][i % 4] + (i >> 2) * 300} 130 ${[0, 0, 300, -300][i % 4]} ${i % 4 * 90} 0`); i++; await wait(5000); try { await say(`sparky build machine ${name} -y`, /I tested|the way they should|couldn't work out|wrong|room|sparky yes/, 200) } catch (e) { log(e.message) } }
+  },
+  async dump() { // node live.mjs <dir> dump x0 y0 z0 x1 y1 z1 [name part]: what's really there
+    const [a, b, c, d, e, f] = process.argv.slice(4, 10).map(Number); bot.chat('/gamemode creative'); bot.chat(`/tp @s ${a} ${e + 12} ${c}`); await wait(5000); const { Vec3 } = createRequire(process.argv[2] + '/')('vec3')
+    for (let y = b; y <= e; y++) for (let x = a; x <= d; x++) for (let z = c; z <= f; z++) { const q = bot.blockAt(new Vec3(x, y, z)); if (q && q.name !== 'air') log(`${x} ${y} ${z} ${q.name} ${JSON.stringify(q.getProperties())}`) }
+  },
+  async orders() { // node live.mjs <dir> orders <file with one order per line>: each built in a fresh spot, with whatever "claude" the config names
+    const { readFileSync } = await import('node:fs'); bot.chat('/gamemode creative'); bot.chat('/gamerule doMobSpawning false'); let i = 0
+    for (const o of readFileSync(process.argv[4], 'utf8').split('\n').filter(Boolean)) { bot.chat(`/tp @s ${1000 + i * 300} 130 1000 180 0`); i++; await wait(6000); try { await say(o, /I tested|the way they should|couldn't work out|went wrong|find room|"sparky yes"/, 2400) } catch (e) { log(e.message) } }
+  },
   async undo() { await say('sparky undo', /yes|nothing/); await say('sparky yes', /back how it was|problem/, 300); await wait(1500) },
   async again() { await say('sparky fortify this village', /yes|don't see|wrong|too big/, 200); await say('sparky no', /never mind/) },
   async fort() {

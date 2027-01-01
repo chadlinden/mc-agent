@@ -8,12 +8,12 @@ import { findVillage } from '../../bedrock/src/village.ts'
 import { planGarden } from './garden.ts'
 import { blend } from './ground.ts'
 import { planMine } from './mine.ts'
-import { draw, type Design } from './invent.ts'
+import { draw, drawn, type Design } from './invent.ts'
 import { bridge, made, PIECES } from './pieces.ts'
 import { Volume } from './volume.ts'
 
 const LONGEST = 220
-export interface Plan { say: string; phases: Phase[]; spot: { x: number; y: number; z: number }; regions?: { min: number[]; max: number[] }[] | 'tiles'; sites?: unknown; mine?: unknown; frame?: { min: number[]; max: number[] } }
+export interface Plan { say: string; phases: Phase[]; spot: { x: number; y: number; z: number }; regions?: { min: number[]; max: number[] }[] | 'tiles'; sites?: unknown; trials?: unknown[]; moves?: unknown[]; mine?: unknown; frame?: { min: number[]; max: number[] } }
 
 export function fort(map: Volume, near: { x: number; y: number; z: number }, _look?: number): Plan | string {
   const v = findVillage(map as never, near, Math.floor(Math.min(map.size[0]!, map.size[2]!) / 2) - 24)
@@ -42,15 +42,17 @@ export function encode(map: Volume, plan: Plan): Buffer {
   const creatures = map.draw(plan.phases); const lists = map.changes(plan.phases.length)
   const built = lists.flat().filter(c => !map.isNatural(c.x, c.y, c.z)).length; const count = lists.reduce((s, l) => s + l.length, 0); const body = Buffer.alloc(count * 12); let o = 0
   for (const l of lists) for (const c of l) { body.writeInt32BE(c.x, o); body.writeInt32BE(c.z, o + 4); body.writeInt16BE(c.y, o + 8); body.writeUInt16BE(c.id, o + 10); o += 12 }
-  const head = Buffer.from(JSON.stringify({ say: plan.say, spot: plan.spot, box: map.drawnBox(), regions: plan.regions === 'tiles' ? map.drawnTiles() : plan.regions, sites: plan.sites, mine: plan.mine, frame: plan.frame, count, built, creatures, palette: map.palette, phases: plan.phases.map((p, i) => ({ name: p.name, count: lists[i]!.length })) }))
+  const head = Buffer.from(JSON.stringify({ say: plan.say, spot: plan.spot, box: map.drawnBox(), regions: plan.regions === 'tiles' ? map.drawnTiles() : plan.regions, sites: plan.sites, trials: plan.trials, moves: plan.moves, mine: plan.mine, frame: plan.frame, count, built, creatures, palette: map.palette, phases: plan.phases.map((p, i) => ({ name: p.name, count: lists[i]!.length })) }))
   const n = Buffer.alloc(4); n.writeUInt32BE(head.length); return Buffer.concat([n, head, body])
 }
 
+/** A design from the library, with what its switches should do. */
+const ready = async (d: Design) => { const { ops, trials } = await drawn(d.code); return made({ say: d.say, trials, moves: d.moves }, ops) }
 const PLANNERS = { fort, venice, mine: planMine, garden: planGarden, ...PIECES }
 if (/(main|planner)\.(ts|mjs)$/.test(process.argv[1] ?? '') && (process.argv[2]! in PLANNERS || process.argv[2] === 'made' || process.argv[2] === 'bridge')) {
   const [, , what, input, output, x, y, z, look, file, words] = process.argv; const map = Volume.read(readFileSync(input!))
   const design = file ? JSON.parse(readFileSync(file, 'utf8')) as Design : null; const from = { x: Number(x), y: Number(y), z: Number(z) }; const way = Number(look ?? 0)
-  const plan = what === 'bridge' ? await bridge(map, from, way, words, design ?? undefined, design ? gap => draw(design.code, gap) : undefined) : (design ? made(design, await draw(design.code)) : PLANNERS[what as keyof typeof PLANNERS])(map, from, way)
+  const plan = what === 'bridge' ? await bridge(map, from, way, words, design ?? undefined, design ? gap => draw(design.code, gap) : undefined) : (design ? await ready(design) : PLANNERS[what as keyof typeof PLANNERS])(map, from, way)
   note(typeof plan === 'string' ? 'NO PLAN' : 'PLANNED', `${what}${design ? ` (${design.name})` : ''} at ${x} ${y} ${z}: ${typeof plan === 'string' ? plan : plan.say}`)
   if (typeof plan === 'string') console.log(JSON.stringify({ problem: plan }))
   else { writeFileSync(output!, encode(map, plan)); console.log(JSON.stringify({ ok: true })) }

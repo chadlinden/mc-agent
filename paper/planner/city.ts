@@ -5,10 +5,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Phase } from '../../bedrock/src/fort.ts'
 import { column } from './ground.ts'
-import { ask, draw, invent, slug, SYSTEM, type Design } from './invent.ts'
+import { ask, drawn as sketch, invent, MACHINE, REDSTONE, slug, SYSTEM, type Design } from './invent.ts'
 import { note } from './log.ts'
 import { encode, type Plan } from './main.ts'
-import { fit, type Boxes, type Rect } from './pieces.ts'
+import { fit, type Boxes, type Rect, type Trial } from './pieces.ts'
 import { ROADS, layRoad, type RoadStyle } from './road.ts'
 import { Volume } from './volume.ts'
 
@@ -52,19 +52,20 @@ In every "what", say its purpose, overall shape, main parts, materials, height a
 const size = { type: 'integer', minimum: 9, maximum: 63 }; const text = { type: 'string' }; const obj = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
 const PLAN_SCHEMA = obj({ name: text, say: text, style: text, road: { type: 'string', enum: Object.keys(ROADS) }, sites: { type: 'array', minItems: 1, maxItems: 12, items: obj({ name: text, what: text, need: { type: 'string', enum: ['water', 'high', 'flat', 'any'] }, x: { type: 'integer' }, z: { type: 'integer' }, wide: size, deep: size, tall: { type: 'integer', minimum: 4, maximum: 85 }, front: { type: 'string', enum: ['north', 'east', 'south', 'west'] } }) }, links: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 2, items: { type: 'integer' } } }, fill: { type: 'array', maxItems: 6, items: obj({ name: text, what: text, count: { type: 'integer', minimum: 1, maximum: 12 }, wide: { type: 'integer', minimum: 7, maximum: 27 }, deep: { type: 'integer', minimum: 7, maximum: 27 }, tall: { type: 'integer', minimum: 3, maximum: 70 } }) } })
 
-export interface Makers { plan: (survey: string) => Promise<Master>; design: (what: string, size: string) => Promise<{ say: string; ops: Boxes }>; tell: (text: string) => void }
+export interface Makers { plan: (survey: string) => Promise<Master>; design: (what: string, size: string) => Promise<{ say: string; ops: Boxes; trials?: Trial[]; moves?: [number, number, number][] }>; tell: (text: string) => void }
 /** Puts a whole place together. The makers do the imagining; everything here is arithmetic. */
 export async function raise(map: Volume, near: P, makers: Makers): Promise<Plan & Record<string, unknown> | string> {
   const s = survey(map, near); makers.tell("I've mapped the land. Now I'm drawing up a master plan."); const m = await makers.plan(s.text)
   makers.tell(`The plan: ${m.say}. It has ${m.sites.map(q => q.name).join(', ')}, and a town around them.`); makers.tell(`Now I'm designing ${m.sites.length + m.fill.length} different buildings. This is the slow part.`)
-  const jobs = [...m.sites, ...m.fill]; const drawn: ({ say: string; ops: Boxes } | null)[] = Array(jobs.length).fill(null); let next = 0; let done = 0
+  const jobs = [...m.sites, ...m.fill]; const drawn: (Awaited<ReturnType<Makers['design']>> | null)[] = Array(jobs.length).fill(null); let next = 0; let done = 0
   await Promise.all(Array.from({ length: 4 }, async () => { while (next < jobs.length) { const i = next++; const j = jobs[i]!; try { drawn[i] = await makers.design(j.what, `at most ${j.wide} blocks wide (u from -${j.wide >> 1} to ${j.wide >> 1}), ${j.deep} deep (v from -${j.deep >> 1} to ${j.deep >> 1}) and ${j.tall} tall. Use most of that space`) } catch (e) { makers.tell(`I couldn't work out the ${j.name}, so I'm leaving it out.`); note('ERROR', `${j.name}: ${String(e)}`) } done++; if (done % 4 === 0 && done < jobs.length) makers.tell(`${done} of ${jobs.length} designed.`) } }))
 
   // ---- the main buildings, each on land that suits it
   const taken: { x: number; z: number; r: number }[] = []; const used: Rect[] = []; const shaping: Phase[] = []; const building: Phase[] = []; const doors: (P | null)[] = []; const sites: { name: string; min: number[]; max: number[]; front: number[] }[] = []
-  const put = (d: { say: string; ops: Boxes }, name: string, at: { x: number; z: number }, look: number, roam: number, wet: boolean, slope: number, gap = 2) => {
+  const trials: unknown[] = []; const moves: unknown[] = []
+  const put = (d: Awaited<ReturnType<Makers['design']>>, name: string, at: { x: number; z: number }, look: number, roam: number, wet: boolean, slope: number, gap = 2) => {
     const p = fit(d, map, { x: at.x, y: near.y, z: at.z }, look, { roam, used, wet, slope, gap, keepOff: near }); if (typeof p === 'string') return null
-    shaping.push(...p.phases.filter(q => q.name === 'shaping the land')); building.push({ name, orders: p.phases.filter(q => q.name !== 'shaping the land').flatMap(q => q.orders) }); used.push({ x0: p.frame.min[0]! - 1, z0: p.frame.min[2]! - 1, x1: p.frame.max[0]! + 1, z1: p.frame.max[2]! + 1 }); return p
+    shaping.push(...p.phases.filter(q => q.name === 'shaping the land')); building.push({ name, orders: p.phases.filter(q => q.name !== 'shaping the land').flatMap(q => q.orders) }); used.push({ x0: p.frame.min[0]! - 1, z0: p.frame.min[2]! - 1, x1: p.frame.max[0]! + 1, z1: p.frame.max[2]! + 1 }); if (p.trials) { trials.push(...(p.trials as Trial[]).map(t => ({ ...t, name: `${name}, ${t.name}` }))); moves.push(...p.moves!) } return p
   }
   const order = m.sites.map((_, i) => i).sort((a, b) => 'water high flat any'.split(' ').indexOf(m.sites[a]!.need) - 'water high flat any'.split(' ').indexOf(m.sites[b]!.need))
   for (const i of order) {
@@ -82,7 +83,7 @@ export async function raise(map: Volume, near: P, makers: Makers): Promise<Plan 
   for (const lot of lots) { const k = kinds.filter(q => q.left > 0)[turn % Math.max(1, kinds.filter(q => q.left > 0).length)]; if (!k) break; const back = (LOOK.south === lot.look || LOOK.north === lot.look ? k.f.deep : k.f.deep) / 2 + 6; const away = [[0, -1], [1, 0], [0, 1], [-1, 0]][lot.look]!
     if (put(k.d, k.f.name, { x: Math.round(lot.x + away[0]! * back), z: Math.round(lot.z + away[1]! * back) }, lot.look, 5, false, 8)) { k.left--; homes++; turn++ } }
   const first = sites[0]!; const min = [0, 1, 2].map(k => Math.min(...sites.map(q => q.min[k]!))); const max = [0, 1, 2].map(k => Math.max(...sites.map(q => q.max[k]!)))
-  return { say: `${m.say}: ${sites.length} landmarks and ${homes} other buildings, joined by roads`, phases: [...shaping, { name: 'the roads', orders: roads.flatMap(r => r.orders) }, ...building], spot: doors[live[0]!]!, frame: { min, max }, sites, name: slug(m.name), regions: 'tiles', first }
+  return { say: `${m.say}: ${sites.length} landmarks and ${homes} other buildings, joined by roads`, phases: [...shaping, { name: 'the roads', orders: roads.flatMap(r => r.orders) }, ...building], spot: doors[live[0]!]!, frame: { min, max }, sites, ...(trials.length ? { trials, moves } : {}), name: slug(m.name), regions: 'tiles', first }
 }
 
 if (/city\.(mjs|ts)$/.test(process.argv[1] ?? '') && process.argv.length > 11) {
@@ -92,8 +93,8 @@ if (/city\.(mjs|ts)$/.test(process.argv[1] ?? '') && process.argv.length > 11) {
     const plan = await raise(map, { x: Number(x), y: Number(y), z: Number(z) }, {
       tell,
       plan: async land => { const kept = join(home, 'plan.json'); const spot = `${x} ${z}`; const old = existsSync(kept) ? JSON.parse(readFileSync(kept, 'utf8')) as Master & { asked?: string } : null; const m = old?.asked && Math.hypot(...old.asked.split(' ').map((v, i) => Number(v) - Number(i ? z : x))) < 48 ? old : { ...await ask<Master>(program!, model!, PLANNER, PLAN_SCHEMA, `The player asks for: ${request}\n\nSurvey:\n${land}`, 'city-plan'), asked: spot }; style = m.style; writeFileSync(join(home, 'plan.json'), JSON.stringify(m, null, 1)); return m },
-      design: async (what, limits) => { const key = createHash('sha1').update(what).digest('hex').slice(0, 12); const kept = join(home, `${key}.json`); const file = existsSync(kept) ? kept : await invent(`${what}\n\nIt is part of a larger place. Follow this style so that it matches the rest: ${style}\nIts size: ${limits}.`, home, blocks, async p => { const go = (ms: number, effort: string) => ask<{ say: string; code: string }>(program!, model!, SYSTEM, undefined, p, `city-${key}`, ms, effort); try { return await go(240000, 'medium') } catch (e) { note('RETRYING', `${key} with less thought: ${(e as Error).message}`); return go(180000, 'low') } }, false, key); const d = JSON.parse(readFileSync(file, 'utf8')) as Design; return { say: d.say, ops: await draw(d.code) } },
+      design: async (what, limits) => { const machine = /redstone|piston|secret|hidden/i.test(request) && MACHINE.test(what); const key = createHash('sha1').update(what).digest('hex').slice(0, 12); const kept = join(home, `${key}.json`); const file = existsSync(kept) ? kept : await invent(`${what}\n\nIt is part of a larger place. Follow this style so that it matches the rest: ${style}\nIts size: ${limits}.`, home, blocks, async p => { const go = (ms: number, effort: string) => ask<{ say: string; code: string }>(program!, model!, SYSTEM + (machine ? REDSTONE : ''), undefined, p, `city-${key}`, machine ? ms * 2 : ms, machine ? '' : effort); try { return await go(240000, 'medium') } catch (e) { note('RETRYING', `${key} with less thought: ${(e as Error).message}`); return go(180000, 'low') } }, false, key, machine); const d = JSON.parse(readFileSync(file, 'utf8')) as Design; return { say: d.say, moves: d.moves, ...await sketch(d.code) } },
     })
-    if (typeof plan === 'string') console.log(JSON.stringify({ problem: plan })); else { writeFileSync(out!, encode(map, plan)); console.log(JSON.stringify({ ok: true, name: plan.name })) }
+    if (typeof plan === 'string') console.log(JSON.stringify({ problem: plan })); else { writeFileSync(out!, encode(map, plan)); console.log(JSON.stringify({ ok: true, name: plan.name })) } process.stdin.destroy()
   } catch (e) { note('ERROR', `no city: ${(e as Error).stack}`); console.log(JSON.stringify({ problem: "I couldn't finish planning that. Try asking again, or ask for something a little simpler.", why: String((e as Error).message).slice(0, 400) })) }
 }
