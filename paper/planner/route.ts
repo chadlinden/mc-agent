@@ -17,7 +17,7 @@ const text = { type: 'string' }; const SCHEMA = { type: 'object', additionalProp
 
 /** Holds the model to its choices. */
 export function settle(a: { action: string; thing: string; design: string; reply: string }, files: string[]) {
-  const r = { ...a, thing: a.thing.replace(/[^\p{L}\p{N} ,.'+&-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 400), design: files.includes(a.design) ? a.design : '', reply: a.reply.replace(/[^\p{L}\p{N} ,.'!?-]/gu, '').slice(0, 150) }
+  const r = { ...a, thing: a.thing.replace(/[^\p{L}\p{N} ,.'+&-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 1500), design: files.includes(a.design) ? a.design : '', reply: a.reply.replace(/[^\p{L}\p{N} ,.'!?-]/gu, '').slice(0, 150) }
   if (r.action === 'create' && /^(?:(?!with\b|and\b)[\w-]+ ){0,6}bridge\b/i.test(r.thing)) r.action = 'bridge' // a bridge has to fit its gap
   if (r.action === 'known' && !r.design) r.action = r.thing ? 'create' : 'none'; if (['create', 'city'].includes(r.action) && !r.thing) r.action = 'none'; return r
 }

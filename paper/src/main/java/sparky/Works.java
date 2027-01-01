@@ -44,7 +44,7 @@ final class Works {
         if (busy()) { plugin.say("I'm still busy with the last job. Say \"sparky stop building\" to stop it."); return; }
         boolean fresh = thing.matches("(new|different) .+"); String want = thing.replaceFirst("^(new|different) ", ""); Path known = library().resolve((bridge ? "bridge_" : "") + slug(want) + ".json");
         if (Files.exists(known) && !fresh) { plan(bridge ? "bridge" : "made", p, at, known); return; }
-        thinking = true; offer = null; plugin.say((fresh ? "A new one, okay. " : "I've never built that before. ") + "Let me work out how to make a " + want + ". This can take a few minutes.");
+        thinking = true; offer = null; plugin.say((fresh ? "A new one, okay. " : "I've never built that before. ") + "Let me work out how to make " + (want.length() > 70 ? "that" : (want.matches("(?i)(an?|the|some|one|two|three|my|[0-9]+) .*") ? "" : "a ") + want) + ". This can take a few minutes.");
         CompletableFuture.supplyAsync(() -> {
             try {
                 Path list = dir.resolve("blocks.tmp").toAbsolutePath(); Files.write(list, Arrays.stream(Material.values()).filter(m -> !m.isLegacy() && m.isBlock()).map(m -> m.getKey().getKey()).toList());
@@ -60,7 +60,7 @@ final class Works {
     /** A whole place: many buildings planned together and joined by roads. Claude imagines it, and that takes several minutes. */
     void city(String said, Player p, Location at) {
         if (busy()) { plugin.say("I'm still busy with the last job. Say \"sparky stop building\" to stop it."); return; }
-        String want = said.replaceAll("[^\\p{L}\\p{N} ,.'+&-]", " ").replaceAll("(?i)\\bspark(y|ey|ie)?\\b", " ").replaceAll("\\s+", " ").trim(); String ask = want.substring(0, Math.min(500, want.length())); World w = at.getWorld();
+        String want = said.replaceAll("[^\\p{L}\\p{N} ,.'+&-]", " ").replaceAll("(?i)\\bspark(y|ey|ie)?\\b", " ").replaceAll("\\s+", " ").trim(); String ask = want.substring(0, Math.min(12_000, want.length())); World w = at.getWorld();
         thinking = true; offer = null; plugin.say("That's a big one! I'll plan the whole place first. It'll take several minutes, so carry on and I'll tell you when it's ready.");
         Path map = dir.resolve("city-map.tmp").toAbsolutePath(), out = dir.resolve("city-plan.tmp").toAbsolutePath(), list = dir.resolve("blocks.tmp").toAbsolutePath();
         Scan.write(plugin, w, at.getBlockX() >> 4, at.getBlockZ() >> 4, 13, Math.max(w.getMinHeight(), Math.min(30, at.getBlockY() - 70)), Math.min(w.getMaxHeight() - 1, Math.max(260, at.getBlockY() + 180)), map).thenApplyAsync(v -> {

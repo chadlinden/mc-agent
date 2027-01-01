@@ -177,3 +177,9 @@ test('the small model is held to what it was offered', async () => {
   assert.equal(a('create', 'railroad bridge and trellis').action, 'bridge'); assert.equal(a('create', 'a garden with a bridge').action, 'create')
   const long = 'year 2400 space and sea port with a science academy'; assert.notEqual(slug(long), slug(long + ' and a zoo')); assert.equal(slug('Water tower'), 'water_tower')
 })
+
+test('footings that reach below the map are cut off, not an error', () => {
+  const v = new Volume([0, 30, 0], [4, 8, 4], ['minecraft:stone', 'minecraft:air'], new Uint16Array(128))
+  v.draw([{ name: 'a', orders: [{ text: '/fill 1 27 1 1 32 1 oak_planks', at: { x: 0, y: 0, z: 0 } }] }]); assert.equal(v.changes(1).flat().length, 3)
+  assert.throws(() => v.draw([{ name: 'a', orders: [{ text: '/fill 9 31 1 9 32 1 oak_planks', at: { x: 0, y: 0, z: 0 } }] }]), /outside/)
+})

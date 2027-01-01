@@ -84,6 +84,13 @@ const scripts = {
     await say('sparky generate a water tower -y', /All done|sparky yes|problem|wrong|fit/, 200); await say('sparky undo -y', /back how it was|sparky yes|problem/, 100)
     await say('sparky "a water tower"', /sparky yes|Saving|wrong|fit/, 100); await say('sparky no', /never mind/); await say('sparky spawn a water tower —y', /All done|sparky yes|problem|wrong|fit/, 200); await say('sparky undo', /sparky yes|back how/); await say('sparky yes', /back how it was|problem/, 100)
   },
+  async long() { // orders too long for chat: from a book, a small file, a missing file, and one over the limit (stopped once the plan is in)
+    const { writeFileSync, rmSync } = await import('node:fs'); const file = process.argv[4]; bot.chat('/gamemode creative'); bot.chat('/clear'); await wait(1500)
+    await say('sparky build my book', /don't see a book/); bot.chat('/give @s written_book[written_book_content={title:"a",author:"b",pages:["a classic water","tower, please"]}]'); await wait(1500)
+    await say('sparky build my book', /sparky yes|wrong|fit/, 100); await say('sparky no', /never mind/)
+    rmSync(file, { force: true }); await say('sparky build my prompt', /is empty/); writeFileSync(file, 'one\n\nsmall lighthouse\n'); await say('sparky build my prompt', /sparky yes|wrong|fit/, 100); await say('sparky no', /never mind/)
+    writeFileSync(file, 'A harbor town with these parts.\n' + '- **Docks**: wooden piers with cranes, 100 200 boats and a fish market\n- **Lighthouse**: red and white\n'.repeat(150) + 'THE END'); await say('sparky build my prompt', /The plan|wrong|couldn't/, 300); await say('sparky stop building', /stopped planning/); await wait(1500)
+  },
   async undo() { await say('sparky undo', /yes|nothing/); await say('sparky yes', /back how it was|problem/, 300); await wait(1500) },
   async again() { await say('sparky fortify this village', /yes|don't see|wrong|too big/, 200); await say('sparky no', /never mind/) },
   async fort() {

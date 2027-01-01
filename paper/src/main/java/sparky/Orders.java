@@ -8,6 +8,8 @@ final class Orders {
 
     /** "-y" on an order means: don't ask, just do it. Phones turn -- into a long dash. */
     static final java.util.regex.Pattern SURE = java.util.regex.Pattern.compile("(?i)(?:^|\\s)[-\u2013\u2014]{1,2} ?y(?:es)?(?=[\\s.!\"]|$)");
+    /** "build my book" or "read my prompt file": the order itself is written down somewhere with more room than chat. */
+    static final java.util.regex.Pattern LONGER = java.util.regex.Pattern.compile("(?i)\\b(?:build|read|make|do|use|follow|from|generate|create|run|check)\\b.*\\b(?:my|the|this) (?:long |text )?(book|prompt|file)(?: file)?(?: (?:here|at\\b.*|please|now))?[.!]?$");
     static Kind kind(String action) { return switch (action) { case "known" -> Kind.CREATE; case "picture" -> Kind.PHOTO; default -> Kind.valueOf(action.toUpperCase(Locale.ROOT)); }; }
     static Kind parse(String said) {
         String t = said.toLowerCase(Locale.ROOT).replaceAll("[’']", "").replaceAll("[^a-z ]", " ").replaceAll("\\b(hey|hi|please|spark(?:y|ey|ie)?|can you|could you|now|ok|okay|alright|all right|um|uh)\\b", " ").replaceAll("\\s+", " ").trim();

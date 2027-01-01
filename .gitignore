@@ -26,3 +26,6 @@ dist/
 .DS_Store
 Thumbs.db
 .claude
+
+# What Sparky should build
+prompt.txt

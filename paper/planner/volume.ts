@@ -36,6 +36,7 @@ export class Volume {
 
   private id(state: string) { let i = this.ids.get(state); if (i === undefined) { i = this.palette.push(state) - 1; this.ids.set(state, i) } return i }
   private put(x: number, y: number, z: number, id: number, phase: number) {
+    if (y < this.min[1]!) return // footings can stop at the bottom of the map: it's solid ground down there, or too deep to see
     const i = this.index(x, y, z); if (i < 0) throw new Error(`the plan reaches outside the mapped area at ${x} ${y} ${z}`)
     this.cells[i] = id; this.phase[i] = phase
   }

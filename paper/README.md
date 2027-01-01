@@ -18,6 +18,8 @@ Plain orders ("follow me", "yes", "undo") work at once. For anything else a smal
 
 Every order can be followed from start to finish in `plugins/Sparky/logs/sparky.log`: what was typed, how it was understood, each question to Claude and how long it took, rejected tries and why, builds, pictures and errors, all under one order number. The full questions and answers are in `logs/asks/`.
 
+Minecraft chat stops at 256 characters. For a longer order, write it in a book and say "sparky build my book", or paste it into the prompt file (`prompt-file` in the config, otherwise `plugins/Sparky/prompt.txt`) and say "sparky build my prompt".
+
 End an order with `-y` and he starts without asking (unless something people built is in the way).
 
 Ask for anything else ("build me a water tower") and he works out a new design. `planner/invent.ts` asks Claude Code (`claude -p`, signed in on this computer, no tools) to write a short drawing program. The program runs in `planner/sandbox.mjs` with no files, network or other programs, is checked, and is kept in `plugins/Sparky/designs`, so next time it's instant. "A different water tower" makes a new one. `design-model` and `claude` in `config.yml` set the model and the program.
